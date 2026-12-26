@@ -1013,6 +1013,546 @@ async function testDeadCodeRemoved() {
   console.log("[PASS] Dead code cleanup verified (8/8 items removed)");
 }
 
+async function testCredentialHashingMigrationAndReadonlyDefault() {
+  // Ensure cloudflare:workers loader is registered via mock-relay-do helper
+  const freshRo = await createTestRelayHub({ deviceId: "dev_ro_fresh", mode: null });
+  const persistedAuto = await createTestRelayHub({ deviceId: "dev_persist_auto", mode: "auto" });
+  const { RegistryHub } = await import("../worker/registry-do.mjs");
+  const { default: worker } = await import("../worker/index.mjs");
+  const { sha256Base64Url } = await import("../worker/crypto.mjs");
+  const { DEFAULT_GATEWAY_MODE } = await import("../shared/operation-policy.mjs");
+
+  assert.equal(DEFAULT_GATEWAY_MODE, "readonly");
+
+  // --- A. Fail-closed ReadOnly default vs persisted mode survival ---
+  try {
+    assert.equal(freshRo.hub._getKv("mode"), undefined, "kv.mode must be unset in fresh DO test");
+    assert.equal(freshRo.hub._getMetaPatch().mode, "readonly");
+    assert.equal((await freshRo.hub.getStateSnapshot()).mode, "readonly");
+    const wr = await freshRo.hub.mcpCall("write_file", { path: "blocked.txt", content: "nope" });
+    assert.equal(wr.isError, true);
+    assert.match(wr.content[0].text, /READ-ONLY LOCKED/i);
+    const rb = await freshRo.hub.rollbackCheckpoint("chk_123456");
+    assert.equal(rb.status, 403);
+    assert.match(rb.error, /READ-ONLY LOCKED/i);
+    const extRo = await freshRo.hub.reloadExternalServer("");
+    assert.equal(extRo.status, 403);
+    assert.match(extRo.error, /readonly mode/i);
+
+    persistedAuto.reload();
+    assert.equal((await persistedAuto.hub.getStateSnapshot()).mode, "auto", "Persisted auto mode must survive reload");
+  } finally {
+    freshRo.cleanup();
+    persistedAuto.cleanup();
+  }
+
+  // --- B. Legacy v3 plaintext SQLite -> v4 automatic migration ---
+  const v3Db = new DatabaseSync(":memory:");
+  const v3Sql = createSqliteWrapper(v3Db);
+  const randTok = (p) => `${p}_${crypto.randomBytes(18).toString("base64url")}`;
+  const legacyGw = randTok("lgw");
+  const legacySec = randTok("lsec");
+  const legacyEmptyGw = randTok("legw");
+  const legacyCliSec = randTok("lcs");
+  const legacyCode = randTok("lcode");
+  const legacyOpaqueAt = randTok("lat");
+  const legacyRt = randTok("lrt");
+  const now = Date.now();
+  const v3Verifier = crypto.randomBytes(32).toString("base64url");
+  const v3Challenge = crypto.createHash("sha256").update(v3Verifier).digest("base64url");
+
+  v3Sql.exec(`
+    CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE devices (
+      device_id TEXT PRIMARY KEY, name TEXT NOT NULL, gateway_token TEXT NOT NULL,
+      device_secret TEXT NOT NULL DEFAULT '', token_epoch INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL, last_seen INTEGER NOT NULL
+    );
+    CREATE TABLE oauth_clients (
+      client_id TEXT PRIMARY KEY, client_name TEXT, client_secret TEXT NOT NULL DEFAULT '',
+      token_endpoint_auth_method TEXT NOT NULL DEFAULT 'none', redirect_uris TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE oauth_codes (
+      code TEXT PRIMARY KEY, client_id TEXT NOT NULL, device_id TEXT NOT NULL,
+      redirect_uri TEXT NOT NULL, code_challenge TEXT NOT NULL,
+      code_challenge_method TEXT NOT NULL, scope TEXT, expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE oauth_tokens (
+      token TEXT PRIMARY KEY, client_id TEXT NOT NULL, device_id TEXT NOT NULL,
+      scope TEXT, expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE oauth_refresh_tokens (
+      refresh_token TEXT PRIMARY KEY, client_id TEXT NOT NULL, device_id TEXT NOT NULL,
+      scope TEXT, expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE rate_limits (bucket TEXT PRIMARY KEY, count INTEGER NOT NULL, reset_at INTEGER NOT NULL);
+    CREATE TABLE oauth_pairing_codes (
+      code_hash TEXT PRIMARY KEY, device_id TEXT NOT NULL, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
+    );
+  `);
+  v3Sql.exec("INSERT INTO settings (key, value) VALUES ('_schema_ver', '3')");
+  v3Sql.exec(
+    "INSERT INTO devices (device_id, name, gateway_token, device_secret, token_epoch, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "dev_v3_full",
+    "Legacy Full",
+    legacyGw,
+    legacySec,
+    1000,
+    1000,
+    now
+  );
+  v3Sql.exec(
+    "INSERT INTO devices (device_id, name, gateway_token, device_secret, token_epoch, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "dev_v3_nosec",
+    "Legacy NoSecret",
+    legacyEmptyGw,
+    "",
+    1000,
+    1000,
+    now
+  );
+  v3Sql.exec(
+    "INSERT INTO oauth_clients (client_id, client_name, client_secret, token_endpoint_auth_method, redirect_uris, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    "dcr_v3_conf",
+    "Legacy Conf",
+    legacyCliSec,
+    "client_secret_post",
+    JSON.stringify(["https://example.com/v3"]),
+    now
+  );
+  v3Sql.exec(
+    "INSERT INTO oauth_codes (code, client_id, device_id, redirect_uri, code_challenge, code_challenge_method, scope, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    legacyCode,
+    "dcr_v3_conf",
+    "dev_v3_full",
+    "https://example.com/v3",
+    v3Challenge,
+    "S256",
+    "mcp:tools",
+    now + 300_000
+  );
+  v3Sql.exec(
+    "INSERT INTO oauth_tokens (token, client_id, device_id, scope, expires_at) VALUES (?, ?, ?, ?, ?)",
+    legacyOpaqueAt,
+    "dcr_v3_conf",
+    "dev_v3_full",
+    "mcp:tools",
+    now + 300_000
+  );
+  v3Sql.exec(
+    "INSERT INTO oauth_refresh_tokens (refresh_token, client_id, device_id, scope, expires_at) VALUES (?, ?, ?, ?, ?)",
+    legacyRt,
+    "dcr_v3_conf",
+    "dev_v3_full",
+    "mcp:tools",
+    now + 300_000
+  );
+
+  const env = {
+    ADMIN_PASSWORD: randTok("adm"),
+    CLIENT_TOKEN: randTok("cli"),
+    SESSION_SECRET: randTok("ses") + randTok("ses2"),
+  };
+  let bcwRan = false;
+  const v3Hub = new RegistryHub(
+    {
+      storage: { sql: v3Sql },
+      blockConcurrencyWhile(fn) {
+        bcwRan = true;
+        return Promise.resolve().then(fn);
+      },
+    },
+    env
+  );
+  assert.equal(bcwRan, true, "Constructor must invoke blockConcurrencyWhile for migration");
+
+  const v3Post = async (p, body) => {
+    const r = await v3Hub.fetch(
+      new Request(`https://do${p}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      })
+    );
+    return { status: r.status, data: await r.json() };
+  };
+
+  try {
+    const authMeta = await v3Hub.getDeviceAuthMeta("dev_v3_full");
+    assert.equal(authMeta.exists, true);
+    assert.equal(authMeta.gatewayTokenHash, await sha256Base64Url(legacyGw), "getDeviceAuthMeta must return raw base64url hash");
+    assert.equal(authMeta.deviceSecretHash, await sha256Base64Url(legacySec));
+    assert.ok(!authMeta.gatewayTokenHash.startsWith("sha256:"));
+
+    // Assert zero plaintext remains in SQLite and _schema_ver bumped to 4
+    assert.equal(v3Db.prepare("SELECT value FROM settings WHERE key = '_schema_ver'").get().value, "4");
+    const migratedFull = v3Db.prepare("SELECT gateway_token, device_secret FROM devices WHERE device_id = ?").get("dev_v3_full");
+    const migratedNoSec = v3Db.prepare("SELECT gateway_token, device_secret FROM devices WHERE device_id = ?").get("dev_v3_nosec");
+    const migratedCli = v3Db.prepare("SELECT client_secret FROM oauth_clients WHERE client_id = ?").get("dcr_v3_conf");
+    const migratedCode = v3Db.prepare("SELECT code FROM oauth_codes").get();
+    const migratedAt = v3Db.prepare("SELECT token FROM oauth_tokens").get();
+    const migratedRt = v3Db.prepare("SELECT refresh_token FROM oauth_refresh_tokens").get();
+    assert.ok(migratedFull.gateway_token.startsWith("sha256:") && !migratedFull.gateway_token.includes(legacyGw));
+    assert.ok(migratedFull.device_secret.startsWith("sha256:") && !migratedFull.device_secret.includes(legacySec));
+    assert.ok(migratedNoSec.gateway_token.startsWith("sha256:") && migratedNoSec.device_secret === "");
+    assert.ok(migratedCli.client_secret.startsWith("sha256:") && !migratedCli.client_secret.includes(legacyCliSec));
+    assert.ok(migratedCode.code.startsWith("sha256:") && migratedCode.code !== legacyCode);
+    assert.ok(migratedAt.token.startsWith("sha256:") && migratedAt.token !== legacyOpaqueAt);
+    assert.ok(migratedRt.refresh_token.startsWith("sha256:") && migratedRt.refresh_token !== legacyRt);
+
+    // RelayHub Bearer verification works seamlessly with raw hash from getDeviceAuthMeta
+    const relayCheck = await createTestRelayHub({ deviceId: "dev_v3_full", mode: null });
+    try {
+      await relayCheck.hub.syncAuthMeta({
+        deviceId: "dev_v3_full",
+        tokenEpoch: authMeta.tokenEpoch,
+        gatewayTokenHash: authMeta.gatewayTokenHash,
+        deviceSecretHash: authMeta.deviceSecretHash,
+        deleted: false,
+      });
+      const mcpOk = await relayCheck.hub.verifyMcpRequest(
+        "dev_v3_full",
+        { type: "gateway_token_or_legacy", token: legacyGw },
+        "127.0.0.1"
+      );
+      assert.equal(mcpOk.valid, true);
+      assert.equal(mcpOk.via, "gateway_token");
+      const mcpPassHash = await relayCheck.hub.verifyMcpRequest(
+        "dev_v3_full",
+        { type: "gateway_token_or_legacy", token: migratedFull.gateway_token },
+        "127.0.0.1"
+      );
+      assert.equal(mcpPassHash.valid, false);
+    } finally {
+      relayCheck.cleanup();
+    }
+
+    // verifyGatewayToken & verify-client & pass-the-hash rejection
+    assert.equal((await v3Hub.verifyGatewayToken("dev_v3_full", legacyGw)).valid, true);
+    assert.equal((await v3Hub.verifyGatewayToken("dev_v3_full", migratedFull.gateway_token)).valid, false);
+    assert.equal((await v3Hub.verifyGatewayToken("dev_v3_full", "wrong")).valid, false);
+    assert.equal((await v3Hub.verifyOpaqueToken(legacyGw, "dev_v3_full")).valid, true);
+    assert.equal((await v3Hub.verifyOpaqueToken(legacyOpaqueAt, "dev_v3_full")).valid, true);
+    assert.equal((await v3Hub.verifyOpaqueToken(migratedAt.token, "dev_v3_full")).valid, false, "Pass-the-hash on oauth_tokens must fail");
+
+    // Pass-the-hash on oauth_refresh_tokens must fail; migrated legacy refresh_token still rotates cleanly
+    const passHashRt = await v3Post("/oauth/exchange", {
+      grant_type: "refresh_token",
+      refresh_token: migratedRt.refresh_token,
+      client_id: "dcr_v3_conf",
+      client_secret: legacyCliSec,
+    });
+    assert.equal(passHashRt.status, 400, "Pass-the-hash on oauth_refresh_tokens must fail");
+    const legacyRtOk = await v3Post("/oauth/exchange", {
+      grant_type: "refresh_token",
+      refresh_token: legacyRt,
+      client_id: "dcr_v3_conf",
+      client_secret: legacyCliSec,
+    });
+    assert.equal(legacyRtOk.status, 200, "Migrated legacy refresh_token must still exchange");
+
+    const verOk = await v3Post("/devices/verify-client", { deviceId: "dev_v3_full", deviceSecret: legacySec });
+    assert.equal(verOk.status, 200);
+    assert.equal(verOk.data.gatewayToken, undefined, "verify-client must omit plaintext gatewayToken");
+    assert.equal(verOk.data.gatewayTokenHash, authMeta.gatewayTokenHash);
+
+    // Worker POST /oauth/authorize works with legacyGw (via verifyGatewayToken) & rejects bad secret
+    const regStub = new Proxy(v3Hub, {
+      get(target, prop) {
+        if (prop === "fetch") return (req, init) => target.fetch(req instanceof Request ? req : new Request(req, init));
+        const val = target[prop];
+        return typeof val === "function" ? val.bind(target) : val;
+      },
+    });
+    const syncCalls = [];
+    const workerEnv = {
+      ...env,
+      REGISTRY_HUB: { idFromName: () => "global", get: () => regStub },
+      RELAY_HUB: {
+        idFromName: (id) => id,
+        get: () => ({
+          fetch: async () => new Response("ok"),
+          kickUi: async () => {},
+          syncAuthMeta: async (m) => syncCalls.push(m),
+          getStateSnapshot: async () => ({ mode: "readonly" }),
+          getStateMeta: async () => ({ mode: "readonly" }),
+        }),
+      },
+    };
+    const oauthAuthOk = await worker.fetch(
+      new Request("https://hub.example.com/oauth/authorize", {
+        method: "POST",
+        headers: { Origin: "https://hub.example.com", "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          decision: "approve",
+          client_id: "dcr_v3_conf",
+          device_id: "dev_v3_full",
+          redirect_uri: "https://example.com/v3",
+          code_challenge: v3Challenge,
+          code_challenge_method: "S256",
+          secret: legacyGw,
+        }),
+      }),
+      workerEnv
+    );
+    assert.equal(oauthAuthOk.status, 302);
+    const issuedCode = new URL(oauthAuthOk.headers.get("location")).searchParams.get("code");
+    assert.ok(issuedCode);
+    const storedIssuedCode = v3Db.prepare("SELECT code FROM oauth_codes WHERE code = ?").get(await v3Hub._hashToken(issuedCode));
+    assert.ok(storedIssuedCode, "POST /oauth/code must store sha256 hash");
+
+    // Pass-the-hash on authorization_code must fail without consuming legacy hashed row
+    const passHashCode = await v3Post("/oauth/exchange", {
+      grant_type: "authorization_code",
+      code: migratedCode.code,
+      client_id: "dcr_v3_conf",
+      client_secret: legacyCliSec,
+      redirect_uri: "https://example.com/v3",
+      code_verifier: v3Verifier,
+    });
+    assert.equal(passHashCode.status, 400);
+
+    // Migrated legacy authorization_code + legacy client_secret exchange succeeds
+    const exLegacy = await v3Post("/oauth/exchange", {
+      grant_type: "authorization_code",
+      code: legacyCode,
+      client_id: "dcr_v3_conf",
+      client_secret: legacyCliSec,
+      redirect_uri: "https://example.com/v3",
+      code_verifier: v3Verifier,
+    });
+    assert.equal(exLegacy.status, 200);
+    assert.ok(exLegacy.data.refresh_token);
+
+    // Refresh with legacy client_secret succeeds; wrong fails 401
+    const refBad = await v3Post("/oauth/exchange", {
+      grant_type: "refresh_token",
+      refresh_token: exLegacy.data.refresh_token,
+      client_id: "dcr_v3_conf",
+      client_secret: "wrong",
+    });
+    assert.equal(refBad.status, 401);
+    const refOk = await v3Post("/oauth/exchange", {
+      grant_type: "refresh_token",
+      refresh_token: exLegacy.data.refresh_token,
+      client_id: "dcr_v3_conf",
+      client_secret: legacyCliSec,
+    });
+    assert.equal(refOk.status, 200);
+
+    // client_credentials with legacyGw succeeds
+    const ccLegacy = await v3Post("/oauth/exchange", {
+      grant_type: "client_credentials",
+      client_id: "dev_v3_full",
+      client_secret: legacyGw,
+    });
+    assert.equal(ccLegacy.status, 200);
+
+    // Legacy device with empty device_secret issues new secret once on re-register, then omits on next re-register
+    const reNoSec = await v3Post("/devices/register", { deviceId: "dev_v3_nosec", name: "Legacy NoSecret" });
+    assert.equal(reNoSec.status, 200);
+    assert.equal(reNoSec.data.gatewayToken, undefined);
+    assert.equal(reNoSec.data.hasGatewayToken, true);
+    assert.ok(reNoSec.data.deviceSecret, "Legacy empty device_secret must issue a new secret once");
+    const noSecRow = v3Db.prepare("SELECT device_secret FROM devices WHERE device_id = ?").get("dev_v3_nosec");
+    assert.ok(noSecRow.device_secret.startsWith("sha256:") && !noSecRow.device_secret.includes(reNoSec.data.deviceSecret));
+
+    const reAgain = await v3Post("/devices/register", {
+      deviceId: "dev_v3_nosec",
+      deviceSecret: reNoSec.data.deviceSecret,
+      name: "Legacy NoSecret",
+    });
+    assert.equal(reAgain.status, 200);
+    assert.equal(reAgain.data.gatewayToken, undefined);
+    assert.equal(reAgain.data.deviceSecret, undefined);
+    assert.equal(reAgain.data.hasGatewayToken, true);
+
+    // GET /devices/:id & GET /api/admin/devices/:id never expose plaintext credentials
+    const { pwVersion } = await v3Hub.getAdminPwVersion();
+    const adminCookie = await createSessionCookie({ role: "admin", pwVersion, exp: now + 3600_000 }, env.SESSION_SECRET);
+    const regGet = await (await v3Hub.fetch(new Request("https://do/devices/dev_v3_full"))).json();
+    assert.equal(regGet.device.gateway_token, undefined);
+    assert.equal(regGet.device.device_secret, undefined);
+    assert.equal(regGet.device.has_gateway_token, true);
+
+    const adminGet = await (
+      await worker.fetch(
+        new Request("https://hub.example.com/api/admin/devices/dev_v3_full", {
+          headers: { Cookie: `gemini_mcp_session=${encodeURIComponent(adminCookie)}` },
+        }),
+        workerEnv
+      )
+    ).json();
+    assert.equal(adminGet.device.gateway_token, undefined);
+    assert.equal(adminGet.device.device_secret, undefined);
+    assert.equal(adminGet.device.has_gateway_token, true);
+
+    // Fresh registration stores only hashes; rotate-token returns new token once & invalidates old
+    const freshReg = await v3Post("/devices/register", { name: "FreshHashed" });
+    assert.equal(freshReg.status, 200);
+    assert.ok(freshReg.data.gatewayToken && freshReg.data.deviceSecret);
+    const freshRow = v3Db.prepare("SELECT gateway_token, device_secret FROM devices WHERE device_id = ?").get(freshReg.data.deviceId);
+    assert.ok(freshRow.gateway_token.startsWith("sha256:") && !freshRow.gateway_token.includes(freshReg.data.gatewayToken));
+    assert.ok(freshRow.device_secret.startsWith("sha256:") && !freshRow.device_secret.includes(freshReg.data.deviceSecret));
+
+    const freshDcr = await v3Post("/oauth/register", {
+      client_name: "Fresh Conf",
+      redirect_uris: ["https://example.com/fc"],
+      token_endpoint_auth_method: "client_secret_post",
+    });
+    assert.equal(freshDcr.status, 201);
+    assert.ok(freshDcr.data.client_secret);
+    const freshCliRow = v3Db.prepare("SELECT client_secret FROM oauth_clients WHERE client_id = ?").get(freshDcr.data.client_id);
+    assert.ok(freshCliRow.client_secret.startsWith("sha256:") && !freshCliRow.client_secret.includes(freshDcr.data.client_secret));
+
+    const rotRes = await (
+      await v3Hub.fetch(new Request(`https://do/devices/${freshReg.data.deviceId}/rotate-token`, { method: "POST" }))
+    ).json();
+    assert.ok(rotRes.gatewayToken && rotRes.gatewayToken !== freshReg.data.gatewayToken);
+    assert.equal((await v3Hub.verifyGatewayToken(freshReg.data.deviceId, freshReg.data.gatewayToken)).valid, false);
+    assert.equal((await v3Hub.verifyGatewayToken(freshReg.data.deviceId, rotRes.gatewayToken)).valid, true);
+    assert.equal((await v3Hub.verifyOpaqueToken(freshReg.data.gatewayToken, freshReg.data.deviceId)).valid, false);
+    assert.equal((await v3Hub.verifyOpaqueToken(rotRes.gatewayToken, freshReg.data.deviceId)).valid, true);
+
+    // Worker /api/client/register re-register omits plaintext tokens cleanly
+    const apiReReg = await (
+      await worker.fetch(
+        new Request("https://hub.example.com/api/client/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Client-Token": env.CLIENT_TOKEN },
+          body: JSON.stringify({ deviceId: freshReg.data.deviceId, deviceSecret: freshReg.data.deviceSecret, name: "FreshHashed" }),
+        }),
+        workerEnv
+      )
+    ).json();
+    assert.equal(apiReReg.gatewayToken, undefined);
+    assert.equal(apiReReg.deviceSecret, undefined);
+    assert.equal(apiReReg.hasGatewayToken, true);
+    assert.equal(syncCalls.at(-1)?.gatewayToken, undefined);
+  } finally {
+    try {
+      v3Db.close();
+    } catch {}
+  }
+
+  // --- C. Console UI mock-DOM test: hashed gateway token & default readonly fallback ---
+  const rotatedMockTok = randTok("rot");
+  const copied = [];
+  const devList = [
+    { device_id: "dev_hash_1", name: "Hashed 1", has_gateway_token: true },
+    { device_id: "dev_hash_2", name: "Hashed 2", has_gateway_token: true },
+  ];
+  let uiWs = null;
+  const uiHarness = await createConsoleHarness({
+    WebSocketImpl: class extends FakeConsoleWs {
+      constructor(url) {
+        super(url);
+        uiWs = this;
+      }
+    },
+    fetchImpl: async (rawUrl, opts = {}) => {
+      const u = String(rawUrl);
+      if (u === "/api/admin/devices") return makeJsonRes({ devices: devList });
+      if (u === "/api/admin/devices/dev_hash_1/rotate-token" && opts.method === "POST") {
+        return makeJsonRes({ deviceId: "dev_hash_1", gatewayToken: rotatedMockTok });
+      }
+      if (u.startsWith("/api/admin/devices/dev_hash_1")) {
+        // Deliberately omit state.mode to verify fail-closed readonly UI fallback
+        return makeJsonRes({
+          device: devList[0],
+          state: { online: true, workspaces: [], approvals: [], commands: [], diffs: [] },
+        });
+      }
+      if (u.startsWith("/api/admin/devices/dev_hash_2")) {
+        return makeJsonRes({
+          device: devList[1],
+          state: { mode: "bogus_unknown", online: true, workspaces: [], approvals: [], commands: [], diffs: [] },
+        });
+      }
+      return makeJsonRes({ ok: true });
+    },
+  });
+  uiHarness.win.navigator = undefined;
+  const origNavDesc = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    writable: true,
+    value: { clipboard: { writeText: async (v) => copied.push(String(v)) } },
+  });
+  try {
+    const doc = uiHarness.doc;
+    await uiHarness.mount("cred-hash-readonly");
+    await waitFor(() => doc.getElementById("devId").textContent === "dev_hash_1", 2000);
+    await flushMicrotasks();
+
+    // Missing/unknown mode defaults to readonly
+    assert.equal(doc.getElementById("modePill").textContent, "readonly");
+    assert.equal(doc.getElementById("modeReadonly").checked, true);
+
+    // Hashed gateway token placeholder & disabled reveal/copy controls
+    assert.equal(doc.getElementById("gwToken").textContent, "已哈希存储（仅创建/轮换时显示一次）");
+    assert.equal(doc.getElementById("toggleGwBtn").disabled, true);
+    assert.equal(doc.getElementById("btnCopyGw").disabled, true);
+
+    // Safe no-op when invoked directly while empty
+    await doc.getElementById("toggleGwBtn").dispatchEvent({ type: "click" });
+    await doc.getElementById("btnCopyGw").dispatchEvent({ type: "click" });
+    assert.equal(copied.length, 0, "Empty rawGwToken must never copy");
+
+    // Rotate token enables reveal/copy for the current view
+    await doc.getElementById("btnRotateToken").dispatchEvent({ type: "click" });
+    await waitFor(() => doc.getElementById("toggleGwBtn").disabled === false, 2000);
+    assert.equal(doc.getElementById("btnCopyGw").disabled, false);
+    assert.notEqual(doc.getElementById("gwToken").textContent, rotatedMockTok, "Newly rotated token starts masked");
+
+    await doc.getElementById("toggleGwBtn").dispatchEvent({ type: "click" });
+    assert.equal(doc.getElementById("gwToken").textContent, rotatedMockTok);
+    assert.equal(doc.getElementById("toggleGwBtn").getAttribute("aria-pressed"), "true");
+    await doc.getElementById("btnCopyGw").dispatchEvent({ type: "click" });
+    await waitFor(() => copied.length === 1, 1000);
+    assert.equal(copied[0], rotatedMockTok);
+
+    // Switching device clears temporary rotated token & restores hashed placeholder + unknown mode -> readonly
+    const sel = doc.getElementById("deviceSelect");
+    sel.value = "dev_hash_2";
+    await sel.dispatchEvent({ type: "change" });
+    await waitFor(() => doc.getElementById("devId").textContent === "dev_hash_2", 2000);
+    await flushMicrotasks();
+    assert.equal(doc.getElementById("modePill").textContent, "readonly");
+    assert.equal(doc.getElementById("gwToken").textContent, "已哈希存储（仅创建/轮换时显示一次）");
+    assert.equal(doc.getElementById("toggleGwBtn").disabled, true);
+    assert.equal(doc.getElementById("btnCopyGw").disabled, true);
+    assert.equal(doc.getElementById("toggleGwBtn").getAttribute("aria-pressed"), "false");
+
+    // Switching back does not resurrect rotated plaintext token
+    sel.value = "dev_hash_1";
+    await sel.dispatchEvent({ type: "change" });
+    await waitFor(() => doc.getElementById("devId").textContent === "dev_hash_1", 2000);
+    await flushMicrotasks();
+    assert.equal(doc.getElementById("gwToken").textContent, "已哈希存储（仅创建/轮换时显示一次）");
+    assert.equal(doc.getElementById("toggleGwBtn").disabled, true);
+    assert.equal(doc.getElementById("btnCopyGw").disabled, true);
+  } finally {
+    await uiHarness.doc.getElementById("btnLogout")?.dispatchEvent({ type: "click" }).catch(() => {});
+    if (uiWs) {
+      uiWs.onclose = null;
+      uiWs.close();
+    }
+    if (origNavDesc) Object.defineProperty(globalThis, "navigator", origNavDesc);
+    uiHarness.restore();
+  }
+
+  // Client re-register preserves existing gatewayToken; Worker /ws/client omits gatewayToken from syncAuthMeta
+  const cliSrc = await fs.readFile(path.join(ROOT, "client", "index.mjs"), "utf-8");
+  assert.ok(cliSrc.includes("gatewayToken: reg.gatewayToken || prevGatewayToken"));
+  const wSrc = await fs.readFile(path.join(ROOT, "worker", "index.mjs"), "utf-8");
+  const wsBlock = wSrc.slice(wSrc.indexOf('if (p === "/ws/client"'), wSrc.indexOf("return relay.fetch(request);"));
+  assert.ok(!wsBlock.includes("gatewayToken:"));
+
+  console.log("[PASS] Credential hashing v3->v4 migration, show-once API/UI, pass-the-hash guard & ReadOnly default");
+}
+
 async function main() {
   await testSecM1DomainPolicyAndDnsGuard();
   await testSecM2OAuthDcrAndRefreshHardening();
@@ -1021,6 +1561,7 @@ async function main() {
   await testConsolePerfAndPolicyDrift();
   await testClientHotPathsProof();
   await testDeadCodeRemoved();
+  await testCredentialHashingMigrationAndReadonlyDefault();
   console.log("\nALL BATCH 2 HARDENING & PERF REGRESSION TESTS PASSED!");
 }
 

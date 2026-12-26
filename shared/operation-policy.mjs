@@ -1,6 +1,8 @@
 // Shared pure-ESM operation classification & mandatory-approval policy.
 // Imported by both the Cloudflare Worker gateway and the local Node client.
 
+export const DEFAULT_GATEWAY_MODE = "readonly";
+
 export const MUTATING_FILE_TOOLS = new Set([
   "write_file",
   "edit_file",

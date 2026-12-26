@@ -1,7 +1,7 @@
 // Approval queue, immutable payload binding verification, settlement, waiting,
 // and table-driven decideApproval execution for RelayHub.
 
-import { requiresMandatoryApproval } from "../shared/operation-policy.mjs";
+import { DEFAULT_GATEWAY_MODE, requiresMandatoryApproval } from "../shared/operation-policy.mjs";
 import { redactSensitiveText } from "../shared/sensitive.mjs";
 import { getEditVerifyRpcTimeoutMs } from "../shared/timeouts.mjs";
 import { randomToken } from "./crypto.mjs";
@@ -748,7 +748,7 @@ export async function decideApprovalImpl(hub, id, decision, opts = {}) {
     return rejectAp(hub, ap, cleanId, `Error: Local client connection changed since approval (${cleanId}) was queued; re-submit the tool call.`, "Client connection changed before execution");
   }
 
-  const mode = hub._getKv("mode", "auto");
+  const mode = hub._getKv("mode", DEFAULT_GATEWAY_MODE);
   const payload = binding.payload;
   const guard = {
     expectedWorkspaceSig: typeof meta.workspaceSig === "string" ? meta.workspaceSig : liveWsSig,

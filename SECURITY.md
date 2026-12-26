@@ -6,6 +6,7 @@
 - **工作区沙箱与宿主命令区分**：内置文件工具仅允许访问已启用（`enabled: true`）且位于本机上限内的工作区目录，解析真实规范路径（`realpath`）并拦截越界符号链接 / NTFS Junction 与 NTFS 备用数据流（ADS）。**文件围栏不是操作系统级进程隔离**：任何获准执行的 `run_command` / `edit verify` PowerShell 命令仍以本机客户端进程权限运行（`system_info` 返回 `hostShellIsolated: false`）。本机 `disableHostCommands: true`（默认 `false`，远端不可关闭）会阻止 `run_command`、`edit verify`、外部诊断检查器、`git_diff`、原生索引进程与 Windows OCR（并忽略远程 `win_ocr` 请求），**但不禁用本机 `servers.json` 中显式配置并启用的受信外部 MCP 程序**（需停用请在本机设为 `enabled: false` 或传 `--disable-hub`）。
 - **受限字面只读命令（固定 Node 内置执行）**：`shared/risk.mjs`、`client/native-read-command.mjs` 与 `client/tools.mjs` 共用同一解析判定。`Auto` 免批与 `ReadOnly` 下允许的 `run_command` 及 `Auto` 下内联 `edit verify`（`ReadOnly` 仍禁止编辑）仅限 `pwd`/`get-location`、`whoami`（仅用户名）、`hostname`、`node -v`/`--version`（客户端自身 Node 版本）、简单字面 `echo`（仅输出字面文本，不执行 shell 表达式或变量展开）及无开关 `ls`/`dir`/`get-childitem`（无参或单个简单相对目录，限当前 `cwd` 与允许根内，过滤隐藏项、敏感路径与越界/敏感符号链接，可能截断）；统一经 Node 内置 API 执行，失败、取消、策略变更或越界直接返回错误且不回退 shell。`git status`/`diff`/`log` 等全部 `git` 子命令及 `npm`/`python` 等版本查询不再免批（`Auto` 下走普通审批、`ReadOnly` 下拒绝）；专用 `git_diff` 工具属独立路径（仍受 `disableHostCommands` 阻止）。审批后与 `bypass` 下的一般命令仍具备宿主权限，`disableHostCommands` 与 `hostShellIsolated: false` 不变。
 - **网关模式、写围栏与外部工具 `readOnlyHint`**：
+  - 新注册设备默认网关模式为 **`readonly`（fail-closed）**（`shared/operation-policy.mjs` 的 `DEFAULT_GATEWAY_MODE = "readonly"`）；已有设备持久化保存的模式（如 `auto` / `bypass`）升级后保持不变。
   - `readonly` 模式拦截**内置文件工具**的所有写入、删除、检查点恢复（含 `restore_batch`）以及非严格只读命令。
   - **`.git` 写入阻断与 `git_diff` 加固**：`client/sandbox.mjs`（`intent === "write"`）直接拒绝写入、删除或还原任意 `.git` 路径段；`client/tools.mjs` 的 `git_diff` 强制注入 `core.fsmonitor=false`、`core.hooksPath=/dev/null`、`core.sshCommand=false`、`core.askPass=false`、`core.pager=cat`，解析 `.git/config`、`config.worktree` 与 `commondir` 置空全部 `filter.<name>.*`，遇到 `[include]`/`[includeIf]` 或不可解析/不安全的 `filter` 段时 fail-closed 拒绝执行。
   - 工作区 `readOnly: true`、`allowedWriteGlobs`、`forbiddenPaths` 在内置文件工具落盘前强制复核。
@@ -87,7 +88,7 @@
 
 - 首次注册用本机交互终端运行 `node client/index.mjs`。兼容参数 `--token` 可能出现在命令历史和进程列表中。不要分享包含真实域名、设备编号、主机名、工作区路径、命令或配对码的截图。
 - `ADMIN_PASSWORD` 只在首次初始化时导入。已运行的实例请通过控制台修改管理员密码，单独替换初始 Secret 不会更新已保存的密码哈希。
-- 本机注册配置、设备注册表和 OAuth 客户端表含可复用的凭据。限制配置、数据库、导出和备份的访问权限。客户端还会上报主机名，Worker 诊断记录可能含回调主机名。部署前核对观测日志的访问与保留设置。
+- 本机注册配置仍含可复用凭据。**`RegistryHub` DO SQLite（schema v4）已对 `devices.gateway_token`、`devices.device_secret`、`oauth_clients.client_secret`、`oauth_codes.code`、`oauth_tokens.token` 与 `oauth_refresh_tokens.refresh_token` 统一单向 `sha256:<base64url>` 哈希落盘（并拒绝 `sha256:` 前缀 pass-the-hash）**：v3 明文实例启动或首次访问时自动幂等迁移为哈希（零停机，旧 `gatewayToken`、`deviceSecret`、`client_secret`、未过期授权码与令牌继续有效）；`gatewayToken`、`deviceSecret`、`client_secret` 与授权码仅在创建或轮换时回显一次，`GET /devices/:id`、`/api/admin/devices/:id`、重连 `verify-client` 与复注册均不再返回明文密钥，控制台仅在轮换后的当前视图内允许临时显示/复制（切设备或刷新即清除）。仍须限制本机配置、数据库、导出和备份的访问权限。客户端还会上报主机名，Worker 诊断记录可能含回调主机名。部署前核对观测日志的访问与保留设置。
 
 - 真实密钥（`ADMIN_PASSWORD`、`CLIENT_TOKEN`、`SESSION_SECRET`）仅通过 `wrangler secret put` 注入生产 Worker，本地测试使用临时生成的 `.dev.vars`（严禁提交到 Git）。
 - 外部 MCP 服务的 `env` 与 `headers` 敏感值仅保存在本机 `servers.json`（推荐放置于 `%USERPROFILE%\.gemini-mcp-hub\servers.json`），Web 控制台与摘要仅回显键名。

@@ -61,6 +61,8 @@
 2. 若原通过 Web 控制台配置了多根工作区，先在本机 `config.json` 合并补齐 `workspaces` 数组（或准备 `--workspaces-file`）；若曾依赖远程管理 `stdio` 服务，改写进本机 `servers.json`。
 3. 核对是否需显式设置 `allowProjectDiagnostics: true` 或 `disableHostCommands: true`。
 4. **先部署新版 Worker，再逐台更新并重启本地客户端**。
+   - **凭据哈希与 v3→v4 自动迁移**：新版 `RegistryHub` 对 `devices.gateway_token`、`devices.device_secret`、`oauth_clients.client_secret` 与 `oauth_codes.code` 统一单向 `sha256:<base64url>` 落盘，首次访问/启动时自动幂等迁移既有明文行且不中断现有连接；明文仅在创建或轮换时返回一次，Web 控制台仅在轮换后的当前页面内允许临时显示与复制（切设备或刷新即隐藏）。
+   - **新设备默认 `ReadOnly`**：新建或未持久化 `mode` 的设备默认进入 `ReadOnly`（fail-closed），需在 Web 控制台手动切至 `Auto` 才启用写入与受控命令；已保存 `mode` 的存量设备不受影响。
 
 ### 按设备停止全部自动化与恢复
 

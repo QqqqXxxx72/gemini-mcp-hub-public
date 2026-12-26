@@ -317,6 +317,23 @@ async function runFullHubE2E(tmpDir, mockServersPath) {
     // Wait briefly for hello externalTools sync to settle
     await new Promise((r) => setTimeout(r, 300));
 
+    // Fresh device defaults to fail-closed readonly before switching to auto for hub E2E
+    const initStateRes = await fetch(`${BASE}/api/admin/devices/${encodeURIComponent(deviceId)}`, {
+      headers: { Cookie: cookie },
+    });
+    assert.equal(initStateRes.status, 200);
+    const initStateJson = await initStateRes.json();
+    assert.equal(initStateJson.state?.mode, "readonly", "Newly registered device must default to readonly");
+    assert.equal(initStateJson.device?.gateway_token, undefined, "admin device GET must omit gateway_token");
+    assert.equal(initStateJson.device?.has_gateway_token, true, "admin device GET must set has_gateway_token: true");
+    const initAutoRes = await fetch(`${BASE}/api/admin/devices/${encodeURIComponent(deviceId)}/policy`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ mode: "auto" }),
+    });
+    assert.equal(initAutoRes.status, 200);
+    await new Promise((r) => setTimeout(r, 150));
+
     // 1. Dynamic tools/list includes default built-ins (14) + 7 mock tools
     const defaultBuiltins = DEFAULT_TOOLS_SCHEMA.length;
     const listRes = await mcpCall(mcpUrl, gatewayToken, 1, "tools/list");

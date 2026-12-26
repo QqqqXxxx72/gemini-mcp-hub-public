@@ -174,7 +174,7 @@
               <span id="telemetryStateDot" class="t-dot" aria-hidden="true"></span>
               <span id="telemetryStateLabel" class="t-state">STANDBY</span>
             </span>
-            <span id="telemetryModeTag" class="t-mode">AUTO</span>
+            <span id="telemetryModeTag" class="t-mode is-readonly">READ-ONLY</span>
             <span id="telemetrySummary" class="ops-summary">等待设备状态</span>
             <span id="telemetryLoadText" class="visually-hidden">STANDBY</span>
           </div>
@@ -275,7 +275,7 @@
           <div class="section-head">
             <h2 id="policyHeading" class="section-title"><svg class="sec-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>命令策略与安全</span></h2>
             <div class="section-head-right">
-              <span id="modePill" class="muted">auto</span>
+              <span id="modePill" class="muted">readonly</span>
               <button type="button" id="btnEmergencyReadonly" class="danger-outline compact">紧急暂停写入</button>
             </div>
           </div>
@@ -291,7 +291,7 @@
               <span class="seg-thumb" aria-hidden="true"></span>
             </div>
           </fieldset>
-          <p id="policyDesc" class="policy-note">仅只读安全白名单命令免审批直接运行，高危命令与删除操作需在此点击批准。</p>
+          <p id="policyDesc" class="policy-note">ReadOnly 紧急只读模式: 已拦截所有文件写删改、快照恢复（含批量恢复）、非安全命令及写入型外部工具，仅允许只读检查。</p>
 
           <div id="runtimeGuardsBar" class="guard-strip">
             <div class="guard-item">
@@ -452,8 +452,8 @@
               <span id="gwToken" class="mono"></span>
             </div>
             <div class="kv-actions">
-              <button type="button" class="sec compact" id="toggleGwBtn" aria-pressed="false">显示</button>
-              <button type="button" id="btnCopyGw" class="sec compact">复制</button>
+              <button type="button" class="sec compact" id="toggleGwBtn" aria-pressed="false" disabled>显示</button>
+              <button type="button" id="btnCopyGw" class="sec compact" disabled>复制</button>
             </div>
           </div>
         </div>

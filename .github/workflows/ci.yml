@@ -50,7 +50,12 @@ jobs:
         run: npm run check:release
 
       - name: Run test suite
-        run: npm test
+        run: |
+          # Match the canonical path used by the client's filesystem checks.
+          $tempDir = node -p "require('node:fs').realpathSync.native(require('node:os').tmpdir())"
+          if ($LASTEXITCODE -ne 0 -or !$tempDir) { throw 'Cannot resolve runner temp directory' }
+          $env:TEMP = $env:TMP = $tempDir
+          npm test
 
       - name: Run Worker bundle size check
         run: npm run check:worker-size

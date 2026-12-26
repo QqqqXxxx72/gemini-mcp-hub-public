@@ -35,7 +35,8 @@ import { createTestRelayHub } from "./helpers/mock-relay-do.mjs";
 async function withTempDir(prefix, fn) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
   try {
-    return await fn(dir);
+    // Match the canonical path used by diagnostics even when TEMP is a Windows alias.
+    return await fn(await fs.realpath(dir));
   } finally {
     await fs.rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }).catch(() => {});
   }

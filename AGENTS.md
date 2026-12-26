@@ -4,7 +4,7 @@
 
 ## 技术栈与基线
 - 纯 ESM，零前端打包器；`wrangler@^4` + DO SQLite（`compatibility_date: 2025-10-01`）。
-- Node `>= 22.12.0`；可选 `project_test` 需 **Windows x64 + Node 24.14+**。
+- Node `>= 22.19.0`；可选 `project_test` 需 **Windows x64 + Node 24.14+**。
 - 运行时依赖仅 `playwright-core`（浏览器默认关闭）。
 
 ## 常用命令

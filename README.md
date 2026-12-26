@@ -26,7 +26,7 @@
 <p align="center">
   <a href="https://github.com/QqqqXxxx72/gmnport/actions/workflows/ci.yml"><img src="https://github.com/QqqqXxxx72/gmnport/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/version-v1.0.0-47C6FF?style=flat-square" alt="Version v1.0.0" />
-  <img src="https://img.shields.io/badge/node-%3E%3D%2022.12.0-339933?style=flat-square" alt="Node >= 22.12.0" />
+  <img src="https://img.shields.io/badge/node-%3E%3D%2022.19.0-339933?style=flat-square" alt="Node >= 22.19.0" />
   <img src="https://img.shields.io/badge/Cloudflare_Workers-Free_Tier-F38020?style=flat-square" alt="Cloudflare Workers Free" />
   <img src="https://img.shields.io/badge/tests-42_suites-1F3FFF?style=flat-square" alt="Tests 42 suites" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0F1E34?style=flat-square" alt="License MIT" /></a>
@@ -43,7 +43,7 @@
 </p>
 
 > [!IMPORTANT]
-> - **前置条件**：需要 **Node.js `>= 22.12.0`** 与一个 **Cloudflare 账号**（Free 套餐即可运行 Workers 与 Durable Objects SQLite）。可选 `project_test` 需要 Windows x64 + Node 24.14+。
+> - **前置条件**：需要 **Node.js `>= 22.19.0`** 与一个 **Cloudflare 账号**（Free 套餐即可运行 Workers 与 Durable Objects SQLite）。可选 `project_test` 需要 Windows x64 + Node 24.14+。
 > - **默认只读（fail-closed）**：新注册设备默认处于 **`ReadOnly`** 模式，仅允许只读检查；核对工作区后再在控制台手动切到 `Auto` 以启用写入与受控命令。
 > - **权限边界**：工作区文件围栏**不是**操作系统级进程沙箱。获准执行的 `run_command` / `edit verify` 仍以本机客户端进程权限运行（`hostShellIsolated: false`）；如需彻底禁用宿主命令，请在本机启用 `--disable-host-commands`。
 

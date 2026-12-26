@@ -110,12 +110,12 @@ async function testVersionAndDocsAccuracy() {
   const lock = JSON.parse(await fs.readFile(path.join(ROOT, "package-lock.json"), "utf-8"));
   const readme = await fs.readFile(path.join(ROOT, "README.md"), "utf-8");
 
-  assert.equal(pkg.engines?.node, ">=22.12.0");
+  assert.equal(pkg.engines?.node, ">=22.19.0");
   assert.equal(pkg.type, "module");
-  assert.equal(lock.packages?.[""]?.engines?.node, ">=22.12.0");
-  assert.equal(lock.packages?.["node_modules/wrangler"]?.engines?.node, ">=22.12.0");
-  assert.match(readme, />=\s*22\.12\.0/);
-  assert.doesNotMatch(readme, />=\s*22\.0\.0/);
+  assert.equal(lock.packages?.[""]?.engines?.node, ">=22.19.0");
+  assert.equal(lock.packages?.["node_modules/wrangler"]?.engines?.node, ">=22.19.0");
+  assert.match(readme, />=\s*22\.19\.0/);
+  assert.doesNotMatch(readme, />=\s*22\.(?:0|12)\.0/);
 
   assert.equal(pkg.dependencies["playwright-core"], lock.packages["node_modules/playwright-core"].version);
   assert.ok(!pkg.dependencies["@playwright/mcp"] && !pkg.dependencies.playwright);
@@ -579,7 +579,7 @@ async function collectMjsFiles(dirPath, out = []) {
 }
 
 async function testNode22ApiCompatGate() {
-  // Node >= 22.12.0 does not ship module.registerHooks; enforce async module.register() instead.
+  // Enforce async module.register() across the Node >= 22.19.0 host baseline (disallow registerHooks outside embedded Win24 resource).
   const unsupportedSym = "register" + "Hooks";
   const unsupportedImportRe = new RegExp(
     `(?:\\b(?:import|export)\\s*\\{[^}]*\\b${unsupportedSym}\\b[^}]*\\}\\s*from\\s*["'](?:node:)?module["']|\\b${unsupportedSym}\\s*\\()`
@@ -615,7 +615,7 @@ async function testNode22ApiCompatGate() {
   assert.deepEqual(
     offenders,
     [],
-    `Unsupported Node 22.12 API (${unsupportedSym}) found in: ${offenders.join(", ")}. Use module.register() instead.`
+    `Disallowed Node 22.19 host API (${unsupportedSym}) found in: ${offenders.join(", ")}. Use module.register() instead.`
   );
   // Positive guards for the sole Windows embedded helper resource targeting Node 24.14+ only.
   if (sawEmbeddedRunner) {
@@ -625,7 +625,7 @@ async function testNode22ApiCompatGate() {
     assert.match(ptSrc, /v\[0\]\s*>\s*24\s*\|\|\s*\(v\[0\]\s*===\s*24\s*&&\s*v\[1\]\s*>=\s*14\)/);
     assert.match(ptSrc, /getPlatform\(\)\s*!==\s*"win32"\s*\|\|\s*getArch\(\)\s*!==\s*"x64"/);
   }
-  console.log("[PASS] Node 22.12 API compatibility gate (no registerHooks outside embedded Win24 resource)");
+  console.log("[PASS] Node 22.19 API compatibility gate (no registerHooks outside embedded Win24 resource)");
 }
 
 async function testDefaultSuiteCoverage() {

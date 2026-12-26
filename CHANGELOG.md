@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Changed
+- Upgraded `wrangler` to `4.177.0` (removing deprecated `cloudflare` SDK transitive dependencies) and aligned the minimum Node.js engine baseline to `>= 22.19.0`.
 - Rebranded the open-source storefront, documentation, and repository URL to **GmnPort** (`QqqqXxxx72/gmnport`) while preserving full compatibility with existing `~/.gemini-mcp-hub` config paths, `wrangler.jsonc`, and runtime modules.
 - Added horizontal light/dark brand lockups (`docs/assets/logo.svg`, `docs/assets/logo-dark.svg`) and a sanitized Chromium screenshot of the live console UI (`docs/assets/console-preview.png`).
 - Rewrote `README.md` (Chinese flagship) and added `README.en.md` (English equivalent) following the mature open-source storefront structure.

@@ -80,7 +80,6 @@ export function onWorkspacesUpdated(workspaces) {
     .catch(() => {});
 }
 
-const MAX_STDOUT_BYTES = 32768;
 const MAX_STDERR_BYTES = 16384;
 const MAX_GREP_DEPTH = 15;
 const MAX_GREP_FILES = 2000;

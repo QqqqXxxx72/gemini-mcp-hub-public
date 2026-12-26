@@ -18,7 +18,7 @@
 <body>
 <a href="#appMain" class="skip-link visually-hidden">跳至主内容</a>
 
-<header class="topbar">
+<header id="topbar" class="topbar hidden">
   <div class="topbar-inner">
     <div class="brand">
       <svg width="26" height="26" viewBox="0 0 36 36" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -90,7 +90,7 @@
           <button type="button" class="sec compact" id="toggleLoginPw" aria-pressed="false">显示</button>
         </div>
         <div id="loginErr" class="err-banner login-err hidden" role="alert"></div>
-        <button type="submit" class="auth-submit">登录控制台</button>
+        <button type="submit" id="btnLoginSubmit" class="auth-submit">登录控制台</button>
       </form>
     </div>
   </section>
@@ -562,9 +562,9 @@
         <div>
           <label for="extSrvApproval">默认审批策略</label>
           <select id="extSrvApproval" name="approvalPolicy">
-            <option value="auto" selected>auto（默认进入控制台审批；仍受全局模式与单工具覆盖影响，强制规则不变）</option>
-            <option value="bypass">bypass（仅跳过非强制工具默认审批；仍受全局模式与单工具覆盖影响，强制规则不变）</option>
-            <option value="always">always（强制人工审批，不可被 Bypass/Allow 降级）</option>
+            <option value="auto" selected>auto（默认审批 · 遵循全局与强制规则）</option>
+            <option value="bypass">bypass（跳过非强制审批 · 遵循全局规则）</option>
+            <option value="always">always（强制人工审批 · 不可降级）</option>
           </select>
         </div>
         <div>

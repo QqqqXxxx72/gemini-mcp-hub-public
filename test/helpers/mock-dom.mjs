@@ -243,9 +243,9 @@ class FakeElement {
     if (!s) return false;
     if (s.includes(",")) return s.split(",").some((part) => this.matches(part));
     const attrParts = [];
-    const withoutAttrs = s.replace(/\[([a-zA-Z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/g, (_m, attr, dq, sq, bare) => {
+    const withoutAttrs = s.replace(/\[([a-zA-Z0-9_-]+)(?:(\^?=)(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/g, (_m, attr, op, dq, sq, bare) => {
       const expectedVal = dq !== undefined ? dq : sq !== undefined ? sq : bare;
-      attrParts.push({ attr, expectedVal });
+      attrParts.push({ attr, op, expectedVal });
       return "";
     });
     const parts = withoutAttrs.split(".");
@@ -254,9 +254,12 @@ class FakeElement {
     for (let i = 1; i < parts.length; i++) {
       if (parts[i] && !this.classList.contains(parts[i])) return false;
     }
-    for (const { attr, expectedVal } of attrParts) {
+    for (const { attr, op, expectedVal } of attrParts) {
       if (!this.hasAttribute(attr)) return false;
-      if (expectedVal !== undefined && this.getAttribute(attr) !== expectedVal) return false;
+      if (expectedVal !== undefined) {
+        const actual = String(this.getAttribute(attr) ?? "");
+        if (op === "^=" ? !actual.startsWith(expectedVal) : actual !== expectedVal) return false;
+      }
     }
     return true;
   }
@@ -294,14 +297,17 @@ class FakeElement {
       return this.children.filter((ch) => ch.matches(inner));
     }
     if (s.includes("[")) {
-      const attrMatch = s.match(/^([a-zA-Z0-9_-]*)\[([a-zA-Z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/);
+      const attrMatch = s.match(/^([a-zA-Z0-9_-]*)\[([a-zA-Z0-9_-]+)(?:(\^?=)(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]/);
       if (attrMatch) {
-        const [, tag, attr, dq, sq, bare] = attrMatch;
+        const [, tag, attr, op, dq, sq, bare] = attrMatch;
         const expectedVal = dq !== undefined ? dq : sq !== undefined ? sq : bare;
         return this._walk((el) => {
           if (tag && el.tagName !== tag.toUpperCase()) return false;
           if (!el.hasAttribute(attr)) return false;
-          if (expectedVal !== undefined) return el.getAttribute(attr) === expectedVal;
+          if (expectedVal !== undefined) {
+            const actual = String(el.getAttribute(attr) ?? "");
+            return op === "^=" ? actual.startsWith(expectedVal) : actual === expectedVal;
+          }
           return true;
         });
       }
@@ -385,13 +391,18 @@ export class FakeConsoleWs {
   }
 }
 
-export async function createConsoleHarness({ fetchImpl, WebSocketImpl }) {
+export async function createConsoleHarness({
+  fetchImpl,
+  WebSocketImpl,
+  sessionResponse = () => makeJsonRes({ authenticated: true }),
+}) {
   const html = await fs.readFile(path.join(ROOT, "public", "index.html"), "utf-8");
   const doc = {
     title: "GeminiMcpHub 控制台",
     visibilityState: "visible",
     _byId: new Map(),
     _listeners: new Map(),
+    documentElement: null,
     body: null,
     createElement(tag) {
       return new FakeElement(tag, doc);
@@ -426,7 +437,9 @@ export async function createConsoleHarness({ fetchImpl, WebSocketImpl }) {
       for (const fn of arr) await fn.call(this, ev);
     },
   };
+  doc.documentElement = new FakeElement("html", doc);
   doc.body = new FakeElement("body", doc);
+  doc.documentElement.appendChild(doc.body);
 
   const tagRe = /<([a-zA-Z0-9-]+)([^>]*)>/g;
   let m;
@@ -442,6 +455,30 @@ export async function createConsoleHarness({ fetchImpl, WebSocketImpl }) {
       }
       doc.body.appendChild(el);
     }
+  }
+
+  const topbar = doc.getElementById("topbar");
+  for (const id of ["sectionNav", "topActions"]) {
+    const el = doc.getElementById(id);
+    if (el && el.parentNode !== topbar) topbar.appendChild(el);
+  }
+  const topActions = doc.getElementById("topActions");
+  for (const id of ["deviceSelect", "btnRefresh", "btnLogout"]) {
+    const el = doc.getElementById(id);
+    if (el && el.parentNode !== topActions) topActions.appendChild(el);
+  }
+  const loginCard = doc.getElementById("loginCard");
+  const loginForm = doc.getElementById("loginForm");
+  if (loginForm && loginForm.parentNode !== loginCard) loginCard.appendChild(loginForm);
+  for (const id of ["loginPw", "toggleLoginPw", "loginErr", "btnLoginSubmit"]) {
+    const el = doc.getElementById(id);
+    if (el && el.parentNode !== loginForm) loginForm.appendChild(el);
+  }
+  const btnLoginSubmit = doc.getElementById("btnLoginSubmit");
+  if (btnLoginSubmit) {
+    btnLoginSubmit.setAttribute("type", "submit");
+    btnLoginSubmit.type = "submit";
+    if (!btnLoginSubmit.textContent) btnLoginSubmit.textContent = "登录控制台";
   }
 
   // Ensure key structural containers hold their child controls so querySelectorAll works accurately
@@ -485,10 +522,22 @@ export async function createConsoleHarness({ fetchImpl, WebSocketImpl }) {
     });
   };
 
+  const wrappedFetch = async (url, opts) => {
+    if (String(url) === "/api/auth/session" && sessionResponse !== null) {
+      if (typeof sessionResponse === "function") {
+        const custom = await sessionResponse(url, opts);
+        if (custom !== undefined) return custom;
+      } else {
+        return sessionResponse;
+      }
+    }
+    return await fetchImpl(url, opts);
+  };
+
   setGlobal("window", win);
   setGlobal("document", doc);
   setGlobal("location", { origin: "http://127.0.0.1:8787", protocol: "http:", host: "127.0.0.1:8787" });
-  setGlobal("fetch", fetchImpl);
+  setGlobal("fetch", wrappedFetch);
   setGlobal("WebSocket", WebSocketImpl);
   setGlobal("Notification", win.Notification);
   setGlobal("navigator", { clipboard: { writeText: async () => {} } });

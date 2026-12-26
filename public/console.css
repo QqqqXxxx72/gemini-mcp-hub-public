@@ -348,7 +348,7 @@
     background-color: var(--danger-bg);
   }
 
-  :is(input, select):is(:user-valid, .user-valid-fallback) {
+  :is(input, select):user-valid {
     border-color: var(--success-border);
   }
 
@@ -716,7 +716,8 @@
 
   .container { padding-block: var(--deck-gap) 4rem; }
 
-  /* Login Stage: Borderless Floating Liquid Glass Sheet (No Duplicate Topbar Brand) */
+  /* Cold-Boot / Login Stage: Hide Topbar Until App Shell is Ready (No Empty Bar or Duplicate Brand) */
+  body:has(#appMain.hidden) .topbar,
   body:has(#loginCard:not(.hidden)) .topbar {
     display: none;
   }
@@ -954,6 +955,21 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--deck-gap);
   }
+
+  /* Below-the-fold rendering optimization with viewport-tuned intrinsic size memory */
+  #termDeck,
+  #policySection,
+  #extToolSection,
+  #deviceOverviewSection,
+  #automationMetricsSection {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto var(--section-intrinsic-block, 24rem);
+  }
+  #termDeck { --section-intrinsic-block: 32rem; }
+  #policySection { --section-intrinsic-block: 25rem; }
+  #extToolSection { --section-intrinsic-block: 15rem; }
+  #deviceOverviewSection { --section-intrinsic-block: 21rem; }
+  #automationMetricsSection { --section-intrinsic-block: 21rem; }
 }
 
 @layer components {
@@ -1141,10 +1157,23 @@
   }
 
   .host-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.1875rem 0.5rem;
     color: var(--mute);
     font-family: var(--font-mono);
     font-size: var(--text-sm);
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+  }
+
+  .host-meta-item {
+    min-inline-size: 0;
+    overflow-wrap: break-word;
+  }
+
+  .host-meta-sep {
+    opacity: 0.55;
   }
 
   .telemetry-status { display: inline-flex; align-items: center; gap: 0.4375rem; color: var(--ink); }
@@ -1181,6 +1210,12 @@
     padding-block-end: 0.875rem;
     margin-block-end: 1.125rem;
     border-bottom: 1px solid var(--border-subtle);
+  }
+
+  #approvalSection:has(> #approvalList:empty):has(> #approvalHistoryWrap.hidden) > .section-head {
+    padding-block-end: 0;
+    margin-block-end: 0;
+    border-bottom: 0;
   }
 
   .section-head-right,
@@ -1649,7 +1684,6 @@ dialog[open]:where(:not([data-closing]))::backdrop { opacity: 1; transition-dura
   .mono { font-family: var(--font-mono); font-size: var(--text-sm); overflow-wrap: anywhere; }
   .muted { color: var(--mute); font-size: var(--text-sm); }
   .hint { display: block; color: var(--mute); font-size: var(--text-sm); margin-block-end: 0.5rem; max-inline-size: 65ch; }
-  .accent-mint { color: var(--accent-text); }
   .pw-submit-row { display: flex; align-items: center; gap: 0.875rem; flex-wrap: wrap; }
   .row-actions-wrap { display: flex; gap: 0.5rem; flex-wrap: wrap; }
   .row-actions { display: flex; gap: 0.5rem; }
@@ -1666,6 +1700,17 @@ dialog[open]:where(:not([data-closing]))::backdrop { opacity: 1; transition-dura
   .section-nav::-webkit-scrollbar, .term-scroll::-webkit-scrollbar { width: 10px; height: 10px; }
   .section-nav::-webkit-scrollbar-thumb, .term-scroll::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 9999px; }
   .section-nav::-webkit-scrollbar-track, .term-scroll::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+}
+
+@supports not ((content-visibility: auto) and (contain-intrinsic-block-size: auto 1px)) {
+  #termDeck,
+  #policySection,
+  #extToolSection,
+  #deviceOverviewSection,
+  #automationMetricsSection {
+    content-visibility: visible;
+    contain-intrinsic-block-size: none;
+  }
 }
 
 @media (width < 74rem) {
@@ -1717,7 +1762,16 @@ dialog[open]:where(:not([data-closing]))::backdrop { opacity: 1; transition-dura
   .metrics-tile:not(:first-child) { border-inline-start: 0; border-top: 1px solid var(--border-subtle); }
   .stop-bar { padding: 0.875rem 1.125rem; }
   .stop-bar:not(.is-stopped) .stop-bar-main { flex-basis: auto; }
+  .host-meta { flex-direction: column; gap: 0.1875rem; }
+  .host-meta-sep { display: none; }
+  #approvalSection .section-head { gap: 0.625rem 0.75rem; }
+  #approvalSection .section-head-right { inline-size: 100%; justify-content: space-between; gap: 0.5rem 0.75rem; }
   .auth-sheet { padding: 2rem 1.5rem; border-radius: 24px; }
+  #termDeck { --section-intrinsic-block: 28rem; }
+  #policySection { --section-intrinsic-block: 30rem; }
+  #extToolSection { --section-intrinsic-block: 19rem; }
+  #deviceOverviewSection { --section-intrinsic-block: 27rem; }
+  #automationMetricsSection { --section-intrinsic-block: 36rem; }
 }
 
 @media (width < 33rem) {
@@ -1765,5 +1819,4 @@ dialog[open]:where(:not([data-closing]))::backdrop { opacity: 1; transition-dura
   .nav-highlight, .surface-section::before, .ops-identity::before, .kpi-tile::before, .auth-sheet::before, .topbar::before { display: none; }
   .surface-section, .ops-identity, .kpi-tile, .topbar, .auth-sheet, .pairing-box, input, select, textarea, button, dialog, .toast, .code-block { border: 1px solid ButtonText; box-shadow: none; }
   .section-nav a[aria-current="location"] { outline: 2px solid Highlight; }
-  .accent-mint { color: Highlight; }
 }

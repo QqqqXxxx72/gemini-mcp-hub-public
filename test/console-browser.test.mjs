@@ -344,7 +344,19 @@ async function run() {
       await dlg.accept();
     });
 
+    const boot401Urls = [];
+    const bootSessionStatuses = [];
+    const onBootResponse = (res) => {
+      const p = new URL(res.url()).pathname;
+      if (p === "/api/auth/session") bootSessionStatuses.push(res.status());
+      if (res.status() === 401) boot401Urls.push(p);
+    };
+    page.on("response", onBootResponse);
     await page.goto(baseUrl);
+    await page.waitForSelector("#loginCard:not(.hidden)", { timeout: 10000 });
+    page.off("response", onBootResponse);
+    assert.deepEqual(bootSessionStatuses, [200], "Unauthenticated boot must probe GET /api/auth/session with 200");
+    assert.deepEqual(boot401Urls, [], "Unauthenticated boot must not trigger 401 responses");
     await page.fill("#loginPw", vars.ADMIN_PASSWORD);
     await page.click("#loginForm button[type='submit']");
     await page.waitForSelector("#appMain:not(.hidden)", { timeout: 10000 });

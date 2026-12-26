@@ -1,7 +1,7 @@
 // External MCP tool/server sanitization, shared execution policy validation,
 // hub_search / hub_call dispatch, and server/tool CRUD helpers for RelayHub.
 
-import { isUnsafeBrowserCode, requiresMandatoryApproval, validBrowserCode } from "../shared/operation-policy.mjs";
+import { DEFAULT_GATEWAY_MODE, isUnsafeBrowserCode, requiresMandatoryApproval, validBrowserCode } from "../shared/operation-policy.mjs";
 import { CATALOG_TOOLS_SCHEMA, TOOLS_SCHEMA } from "../shared/protocol.mjs";
 import { redactSensitiveText } from "../shared/sensitive.mjs";
 import { sha256Base64Url } from "./crypto.mjs";
@@ -543,7 +543,7 @@ export async function executeExternalTool(hub, name, args = {}, opts = {}, mCtx 
         taskId: typeof sanitizedRawArgs.task_id === "string" ? sanitizedRawArgs.task_id : "",
       }, mCtx);
     }
-    const mode = hub._getKv("mode", "auto");
+    const mode = hub._getKv("mode", DEFAULT_GATEWAY_MODE);
     const policyCheck = await validateExternalExecutionPolicy(hub, name, sanitizedRawArgs, policy, mode, false);
     if (!policyCheck.ok) {
       hub._setCtxReject(mCtx);
@@ -716,7 +716,7 @@ function checkHubMutationAllowed(hub) {
   if (hub._isAutomationStopped()) {
     return failRes(409, "[AUTOMATION STOPPED] External MCP changes are blocked while automation is stopped.");
   }
-  if (hub._getKv("mode", "auto") === "readonly") {
+  if (hub._getKv("mode", DEFAULT_GATEWAY_MODE) === "readonly") {
     return failRes(403, "Device is in readonly mode; external MCP changes are blocked.");
   }
   if (!hub._getClientSocket()) {

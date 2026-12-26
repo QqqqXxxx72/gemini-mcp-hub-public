@@ -1,6 +1,7 @@
 // In-memory task-scoped temporary grant manager (Worker Durable Object only; never persisted).
 // Session IDs, credential digests, and live client taskGrantKeys stay strictly in RAM.
 
+import { DEFAULT_GATEWAY_MODE } from "../shared/operation-policy.mjs";
 import { randomToken, sha256Base64Url } from "./crypto.mjs";
 import { isProjectTaskName, parseProjectTaskArgs } from "../shared/project-task.mjs";
 
@@ -241,7 +242,7 @@ function hashCredential(deviceId, authFingerprint) {
 }
 
 function isGatewayEligibleForGrant(hub) {
-  return !hub._deleted && !hub._isAutomationStopped() && hub._getKv("mode", "auto") === "auto";
+  return !hub._deleted && !hub._isAutomationStopped() && hub._getKv("mode", DEFAULT_GATEWAY_MODE) === "auto";
 }
 
 function getClientConnection(hub) {

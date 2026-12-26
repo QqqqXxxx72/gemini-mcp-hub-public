@@ -757,13 +757,23 @@ async function main() {
     for (let i = 0; i < 20; i++) {
       const st = await fetch(`${BASE}/api/admin/devices/${deviceId}`, { headers: { Cookie: cookie } }).then((r) => r.json());
       if (st.state?.online && st.state?.workspaces?.length) {
+        assert.equal(st.state.mode, "readonly", "Newly registered device must default to readonly");
+        assert.equal(st.device.gateway_token, undefined, "gateway_token must not be exposed in admin API");
+        assert.equal(st.device.device_secret, undefined, "device_secret must not be exposed in admin API");
+        assert.equal(st.device.has_gateway_token, true, "has_gateway_token must be true");
         online = true;
         break;
       }
       await new Promise((r) => setTimeout(r, 250));
     }
     assert.ok(online, "Client did not register online in RelayHub");
-    console.log("[2/7] Local Node client connected & per-device secret isolation verified");
+    const initAutoRes = await fetch(`${BASE}/api/admin/devices/${deviceId}/policy`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ mode: "auto" }),
+    });
+    assert.equal(initAutoRes.status, 200);
+    console.log("[2/7] Local Node client connected, readonly default & per-device secret isolation verified");
 
     // 2. OAuth 2.1 strict validation + Discovery + 401 challenge + PKCE S256 + refresh_token
     const headUnauth = await fetch(mcpUrl, { method: "HEAD" });
@@ -3069,12 +3079,19 @@ async function main() {
           }).then((r) => r.json());
           const ids2 = (st2.state?.externalServersState || []).map((s) => s.serverId);
           if (st2.state?.online && ids2.includes("local_mock") && ids2.includes("disabled_mock")) {
+            assert.equal(st2.state.mode, "readonly", "Second newly registered device must also default to readonly");
             dev2Ready = true;
             break;
           }
           await new Promise((r) => setTimeout(r, 250));
         }
         assert.ok(dev2Ready, "Local-stdio test client did not register online with configured servers");
+        const dev2AutoRes = await fetch(`${BASE}/api/admin/devices/${encodeURIComponent(dev2Id)}/policy`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Cookie: cookie },
+          body: JSON.stringify({ mode: "auto" }),
+        });
+        assert.equal(dev2AutoRes.status, 200);
 
         // Independent proof: locally configured mock-mcp-server.mjs works end-to-end
         const localTools = await mcpCall(mcpUrl2, gwToken2, 1601, "tools/list");
@@ -3191,7 +3208,9 @@ async function main() {
     const stSnapshot = await fetch(`${BASE}/api/admin/devices/${deviceId}`, { headers: { Cookie: cookie } }).then((r) => r.json());
     assert.ok(stSnapshot.state.diffs.length >= 3);
     assert.ok(stSnapshot.state.commands.length >= 3);
+    assert.equal(stSnapshot.device.gateway_token, undefined, "gateway_token must not be exposed in admin API");
     assert.equal(stSnapshot.device.device_secret, undefined, "device_secret must not be exposed in admin API");
+    assert.equal(stSnapshot.device.has_gateway_token, true, "has_gateway_token must be true");
 
     // Pre-write checkpoints & rollback verification (MCP tool + Admin API)
     assert.ok(
@@ -3505,7 +3524,20 @@ async function main() {
     });
     assert.equal(oldV2AfterReCreate.status, 401);
 
-    // Offline device external MCP upsert must fail with 409
+    // Re-created device defaults to readonly (403); once switched to auto, offline external MCP upsert returns 409
+    const roOffPutRes = await fetch(`${BASE}/api/admin/devices/${deviceId}/external-servers/off_srv`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ transport: "http", url: "http://127.0.0.1:9999/mcp" }),
+    });
+    assert.equal(roOffPutRes.status, 403);
+    const reAutoRes = await fetch(`${BASE}/api/admin/devices/${deviceId}/policy`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Cookie: cookie },
+      body: JSON.stringify({ mode: "auto" }),
+    });
+    assert.equal(reAutoRes.status, 200);
+
     const offPutRes = await fetch(`${BASE}/api/admin/devices/${deviceId}/external-servers/off_srv`, {
       method: "PUT",
       headers: { "Content-Type": "application/json", Cookie: cookie },

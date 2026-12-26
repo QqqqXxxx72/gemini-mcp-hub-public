@@ -75,13 +75,18 @@ export class RegistryHub extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this._cachedPwVer = null;
+    this._credsMigrated = false;
+    this._migratePromise = null;
     this._initSchema();
+    if (typeof ctx.blockConcurrencyWhile === "function") {
+      ctx.blockConcurrencyWhile(() => this._ensureCredentialsMigrated());
+    }
   }
 
   _initSchema() {
     try {
       const r = this.sql.exec("SELECT value FROM settings WHERE key = '_schema_ver'").toArray();
-      if (r.length && r[0].value === "3") return;
+      if (r.length && r[0].value === "4") return;
     } catch {}
 
     this.sql.exec(`
@@ -173,7 +178,94 @@ export class RegistryHub extends DurableObject {
       CREATE INDEX IF NOT EXISTS idx_pairing_device_created ON oauth_pairing_codes (device_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_pairing_expires_at ON oauth_pairing_codes (expires_at);
     `);
-    this._setSetting("_schema_ver", "3");
+  }
+
+  async _ensureCredentialsMigrated() {
+    if (this._credsMigrated) return;
+    if (this._migratePromise) return this._migratePromise;
+    this._migratePromise = (async () => {
+      if (this._getSetting("_schema_ver") === "4") {
+        this._credsMigrated = true;
+        return;
+      }
+      const devRows = this.sql.exec("SELECT device_id, gateway_token, device_secret FROM devices").toArray();
+      for (const row of devRows) {
+        const nextGw = row.gateway_token && !row.gateway_token.startsWith("sha256:")
+          ? await this._hashToken(row.gateway_token)
+          : row.gateway_token;
+        const nextSec = row.device_secret && !row.device_secret.startsWith("sha256:")
+          ? await this._hashToken(row.device_secret)
+          : row.device_secret;
+        if (nextGw !== row.gateway_token || nextSec !== row.device_secret) {
+          this.sql.exec(
+            "UPDATE devices SET gateway_token = ?, device_secret = ? WHERE device_id = ?",
+            nextGw,
+            nextSec,
+            row.device_id
+          );
+        }
+      }
+      const cliRows = this.sql.exec("SELECT client_id, client_secret FROM oauth_clients").toArray();
+      for (const row of cliRows) {
+        if (row.client_secret && !row.client_secret.startsWith("sha256:")) {
+          this.sql.exec(
+            "UPDATE oauth_clients SET client_secret = ? WHERE client_id = ?",
+            await this._hashToken(row.client_secret),
+            row.client_id
+          );
+        }
+      }
+      const codeRows = this.sql.exec("SELECT code FROM oauth_codes").toArray();
+      for (const row of codeRows) {
+        if (row.code && !row.code.startsWith("sha256:")) {
+          this.sql.exec(
+            "UPDATE oauth_codes SET code = ? WHERE code = ?",
+            await this._hashToken(row.code),
+            row.code
+          );
+        }
+      }
+      const tokRows = this.sql.exec("SELECT token FROM oauth_tokens").toArray();
+      for (const row of tokRows) {
+        if (row.token && !row.token.startsWith("sha256:")) {
+          this.sql.exec(
+            "UPDATE oauth_tokens SET token = ? WHERE token = ?",
+            await this._hashToken(row.token),
+            row.token
+          );
+        }
+      }
+      const rtRows = this.sql.exec("SELECT refresh_token FROM oauth_refresh_tokens").toArray();
+      for (const row of rtRows) {
+        if (row.refresh_token && !row.refresh_token.startsWith("sha256:")) {
+          this.sql.exec(
+            "UPDATE oauth_refresh_tokens SET refresh_token = ? WHERE refresh_token = ?",
+            await this._hashToken(row.refresh_token),
+            row.refresh_token
+          );
+        }
+      }
+      this._setSetting("_schema_ver", "4");
+      this._credsMigrated = true;
+    })();
+    try {
+      await this._migratePromise;
+    } finally {
+      this._migratePromise = null;
+    }
+  }
+
+  async _verifyStoredSecret(candidate, stored) {
+    if (typeof candidate !== "string" || typeof stored !== "string" || !candidate || !stored) return false;
+    if (stored.startsWith("sha256:")) {
+      return await timingSafeEqualStr(await this._hashToken(candidate), stored);
+    }
+    return await timingSafeEqualStr(candidate, stored);
+  }
+
+  async _rawSha256FromStored(stored) {
+    if (!stored) return "";
+    return stored.startsWith("sha256:") ? stored.slice("sha256:".length) : await sha256Base64Url(stored);
   }
 
   _getSetting(key) {
@@ -256,6 +348,7 @@ export class RegistryHub extends DurableObject {
   }
 
   async getDeviceAuthMeta(deviceId) {
+    await this._ensureCredentialsMigrated();
     const id = String(deviceId || "").trim();
     if (!DEVICE_ID_RE.test(id)) return { exists: false };
     const rows = this.sql
@@ -268,21 +361,34 @@ export class RegistryHub extends DurableObject {
       deviceId: dev.device_id,
       name: dev.name,
       tokenEpoch: Number(dev.token_epoch || dev.created_at || 1000),
-      gatewayTokenHash: await sha256Base64Url(dev.gateway_token),
-      deviceSecretHash: dev.device_secret ? await sha256Base64Url(dev.device_secret) : "",
+      gatewayTokenHash: await this._rawSha256FromStored(dev.gateway_token),
+      deviceSecretHash: await this._rawSha256FromStored(dev.device_secret),
     };
   }
 
+  async verifyGatewayToken(deviceId, token) {
+    await this._ensureCredentialsMigrated();
+    const id = String(deviceId || "").trim();
+    if (!DEVICE_ID_RE.test(id) || typeof token !== "string" || !token) return { valid: false };
+    const rows = this.sql.exec("SELECT gateway_token FROM devices WHERE device_id = ?", id).toArray();
+    if (!rows.length) return { valid: false };
+    return { valid: await this._verifyStoredSecret(token, rows[0].gateway_token) };
+  }
+
   async verifyOpaqueToken(token, deviceId) {
+    await this._ensureCredentialsMigrated();
     if (!token || !deviceId || !DEVICE_ID_RE.test(String(deviceId))) return { valid: false };
     const devRows = this.sql.exec("SELECT gateway_token FROM devices WHERE device_id = ?", deviceId).toArray();
     if (!devRows.length) return { valid: false };
-    if (await timingSafeEqualStr(token, devRows[0].gateway_token)) {
+    if (await this._verifyStoredSecret(token, devRows[0].gateway_token)) {
       return { valid: true, via: "gateway_token" };
+    }
+    if (typeof token === "string" && token.startsWith("sha256:")) {
+      return { valid: false };
     }
     const tokHash = await this._hashToken(token);
     const tokRows = this.sql
-      .exec("SELECT expires_at FROM oauth_tokens WHERE (token = ? OR token = ?) AND device_id = ?", tokHash, token, deviceId)
+      .exec("SELECT expires_at FROM oauth_tokens WHERE token = ? AND device_id = ?", tokHash, deviceId)
       .toArray();
     if (tokRows.length && Date.now() < tokRows[0].expires_at) {
       return { valid: true, via: "oauth" };
@@ -291,6 +397,7 @@ export class RegistryHub extends DurableObject {
   }
 
   async deleteDevice(deviceId) {
+    await this._ensureCredentialsMigrated();
     const id = String(deviceId || "").trim();
     if (!DEVICE_ID_RE.test(id)) return { ok: false, status: 400, error: "Invalid deviceId" };
     if (!this._hasDevice(id)) return { ok: false, status: 404, error: "Device not found" };
@@ -322,6 +429,7 @@ export class RegistryHub extends DurableObject {
   }
 
   async createPairingCode(deviceId) {
+    await this._ensureCredentialsMigrated();
     const id = String(deviceId || "").trim();
     if (!DEVICE_ID_RE.test(id)) return { ok: false, status: 400, error: "Invalid deviceId" };
     const rows = this.sql.exec("SELECT device_id FROM devices WHERE device_id = ?", id).toArray();
@@ -348,6 +456,7 @@ export class RegistryHub extends DurableObject {
   }
 
   async consumePairingCode(deviceId, rawSecret) {
+    await this._ensureCredentialsMigrated();
     const id = String(deviceId || "").trim();
     if (!DEVICE_ID_RE.test(id)) return { ok: false };
     const norm = this._normalizePairingCode(rawSecret);
@@ -464,6 +573,7 @@ export class RegistryHub extends DurableObject {
   }
 
   async fetch(request) {
+    await this._ensureCredentialsMigrated();
     const url = new URL(request.url);
     const p = url.pathname;
     const json = (data, status = 200) =>
@@ -534,40 +644,46 @@ export class RegistryHub extends DurableObject {
           const existing = this.sql.exec("SELECT * FROM devices WHERE device_id = ?", reqId).toArray();
           if (existing.length) {
             const dev = existing[0];
-            let deviceSecret = dev.device_secret || "";
-            if (deviceSecret) {
-              if (!reqSecret || !(await timingSafeEqualStr(reqSecret, deviceSecret))) {
+            let issuedDeviceSecret = "";
+            let deviceSecretHash = "";
+            if (dev.device_secret) {
+              if (!(await this._verifyStoredSecret(reqSecret, dev.device_secret))) {
                 return json({ error: "Device credential mismatch" }, 403);
               }
+              deviceSecretHash = await this._rawSha256FromStored(dev.device_secret);
             } else {
-              deviceSecret = randomToken(24);
-              this.sql.exec("UPDATE devices SET device_secret = ? WHERE device_id = ?", deviceSecret, reqId);
+              issuedDeviceSecret = randomToken(24);
+              deviceSecretHash = await sha256Base64Url(issuedDeviceSecret);
+              this.sql.exec("UPDATE devices SET device_secret = ? WHERE device_id = ?", `sha256:${deviceSecretHash}`, reqId);
             }
             const nextName = (explicitName && rawName) || !dev.name ? name : dev.name;
             const epoch = Number(dev.token_epoch || dev.created_at || 1000);
             this.sql.exec("UPDATE devices SET last_seen = ?, name = ? WHERE device_id = ?", now, nextName, reqId);
-            return json({
+            const resPayload = {
               deviceId: dev.device_id,
               name: nextName,
-              gatewayToken: dev.gateway_token,
-              deviceSecret,
+              hasGatewayToken: Boolean(dev.gateway_token),
               tokenEpoch: epoch,
-              gatewayTokenHash: await sha256Base64Url(dev.gateway_token),
-              deviceSecretHash: await sha256Base64Url(deviceSecret),
-            });
+              gatewayTokenHash: await this._rawSha256FromStored(dev.gateway_token),
+              deviceSecretHash,
+            };
+            if (issuedDeviceSecret) resPayload.deviceSecret = issuedDeviceSecret;
+            return json(resPayload);
           }
         }
 
         const deviceId = reqId || `dev_${randomHex(5)}`;
         const gatewayToken = randomToken(24);
         const deviceSecret = randomToken(24);
+        const gatewayTokenHash = await sha256Base64Url(gatewayToken);
+        const deviceSecretHash = await sha256Base64Url(deviceSecret);
         const tokenEpoch = Math.max(now, 1000);
         this.sql.exec(
           "INSERT INTO devices (device_id, name, gateway_token, device_secret, token_epoch, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?)",
           deviceId,
           name,
-          gatewayToken,
-          deviceSecret,
+          `sha256:${gatewayTokenHash}`,
+          `sha256:${deviceSecretHash}`,
           tokenEpoch,
           now,
           now
@@ -578,8 +694,8 @@ export class RegistryHub extends DurableObject {
           gatewayToken,
           deviceSecret,
           tokenEpoch,
-          gatewayTokenHash: await sha256Base64Url(gatewayToken),
-          deviceSecretHash: await sha256Base64Url(deviceSecret),
+          gatewayTokenHash,
+          deviceSecretHash,
         });
       }
 
@@ -598,7 +714,7 @@ export class RegistryHub extends DurableObject {
           return json({ error: "Device not found" }, 404);
         }
         const dev = rows[0];
-        if (!dev.device_secret || !deviceSecret || !(await timingSafeEqualStr(deviceSecret, dev.device_secret))) {
+        if (!(await this._verifyStoredSecret(deviceSecret, dev.device_secret))) {
           return json({ error: "Device credential mismatch" }, 403);
         }
         this.sql.exec("UPDATE devices SET last_seen = ? WHERE device_id = ?", Date.now(), deviceId);
@@ -606,10 +722,9 @@ export class RegistryHub extends DurableObject {
           ok: true,
           deviceId: dev.device_id,
           name: dev.name,
-          gatewayToken: dev.gateway_token,
           tokenEpoch: Number(dev.token_epoch || dev.created_at || 1000),
-          gatewayTokenHash: await sha256Base64Url(dev.gateway_token),
-          deviceSecretHash: await sha256Base64Url(dev.device_secret),
+          gatewayTokenHash: await this._rawSha256FromStored(dev.gateway_token),
+          deviceSecretHash: await this._rawSha256FromStored(dev.device_secret),
         });
       }
 
@@ -633,7 +748,16 @@ export class RegistryHub extends DurableObject {
             .exec("SELECT device_id, name, gateway_token, created_at, last_seen FROM devices WHERE device_id = ?", id)
             .toArray();
           if (!rows.length) return json({ error: "Device not found" }, 404);
-          return json({ device: rows[0] });
+          const row = rows[0];
+          return json({
+            device: {
+              device_id: row.device_id,
+              name: row.name,
+              has_gateway_token: Boolean(row.gateway_token),
+              created_at: row.created_at,
+              last_seen: row.last_seen,
+            },
+          });
         }
 
         if (!action && request.method === "PATCH") {
@@ -651,15 +775,16 @@ export class RegistryHub extends DurableObject {
           const rows = this.sql.exec("SELECT device_id, token_epoch, created_at FROM devices WHERE device_id = ?", id).toArray();
           if (!rows.length) return json({ error: "Device not found" }, 404);
           const gatewayToken = randomToken(24);
+          const gatewayTokenHash = await sha256Base64Url(gatewayToken);
           const prevEpoch = Number(rows[0].token_epoch || rows[0].created_at || 0);
           const nextEpoch = Math.max(prevEpoch + 1, Date.now());
-          this.sql.exec("UPDATE devices SET gateway_token = ?, token_epoch = ? WHERE device_id = ?", gatewayToken, nextEpoch, id);
+          this.sql.exec("UPDATE devices SET gateway_token = ?, token_epoch = ? WHERE device_id = ?", `sha256:${gatewayTokenHash}`, nextEpoch, id);
           this._deleteDeviceOAuth(id);
           return json({
             deviceId: id,
             gatewayToken,
             tokenEpoch: nextEpoch,
-            gatewayTokenHash: await sha256Base64Url(gatewayToken),
+            gatewayTokenHash,
           });
         }
 
@@ -745,7 +870,7 @@ export class RegistryHub extends DurableObject {
           "INSERT INTO oauth_clients (client_id, client_name, client_secret, token_endpoint_auth_method, redirect_uris, created_at) VALUES (?, ?, ?, ?, ?, ?)",
           clientId,
           clientName,
-          clientSecret,
+          clientSecret ? await this._hashToken(clientSecret) : "",
           reqAuthMethod,
           JSON.stringify(redirectUris),
           now
@@ -798,12 +923,13 @@ export class RegistryHub extends DurableObject {
 
         this._cleanupExpiredOAuth();
         const code = randomToken(24);
+        const codeHash = await this._hashToken(code);
         const codeChallenge = String(body.code_challenge || "");
         this.sql.exec(
           `INSERT INTO oauth_codes
            (code, client_id, device_id, redirect_uri, code_challenge, code_challenge_method, scope, expires_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-          code,
+          codeHash,
           String(body.client_id),
           deviceId,
           String(body.redirect_uri),
@@ -895,9 +1021,12 @@ export class RegistryHub extends DurableObject {
 
         if (grantType === "refresh_token") {
           const rt = String(body.refresh_token || "");
-          const rtHash = rt ? await this._hashToken(rt) : "";
+          if (!rt || rt.startsWith("sha256:")) {
+            return json({ error: "invalid_grant", error_description: "Invalid or expired refresh_token" }, 400);
+          }
+          const rtHash = await this._hashToken(rt);
           const rtRows = this.sql
-            .exec("SELECT * FROM oauth_refresh_tokens WHERE refresh_token = ? OR refresh_token = ?", rtHash, rt)
+            .exec("SELECT * FROM oauth_refresh_tokens WHERE refresh_token = ?", rtHash)
             .toArray();
           if (!rtRows.length || now > rtRows[0].expires_at) {
             return json({ error: "invalid_grant", error_description: "Invalid or expired refresh_token" }, 400);
@@ -920,12 +1049,12 @@ export class RegistryHub extends DurableObject {
               cliRows[0].client_secret ||
               (cliRows[0].token_endpoint_auth_method && cliRows[0].token_endpoint_auth_method !== "none")
             ) {
-              if (!body.client_secret || !(await timingSafeEqualStr(String(body.client_secret), cliRows[0].client_secret))) {
+              if (!(await this._verifyStoredSecret(String(body.client_secret || ""), cliRows[0].client_secret))) {
                 return json({ error: "invalid_client", error_description: "Invalid client_secret" }, 401);
               }
             }
           } else if (r.client_id === r.device_id) {
-            if (!body.client_secret || !(await timingSafeEqualStr(String(body.client_secret), devExists[0].gateway_token))) {
+            if (!(await this._verifyStoredSecret(String(body.client_secret || ""), devExists[0].gateway_token))) {
               return json({ error: "invalid_client", error_description: "Invalid client_secret" }, 401);
             }
           } else {
@@ -949,7 +1078,7 @@ export class RegistryHub extends DurableObject {
           const devId = String(body.client_id || "");
           const secret = String(body.client_secret || "");
           const devRows = this.sql.exec("SELECT gateway_token, token_epoch, created_at FROM devices WHERE device_id = ?", devId).toArray();
-          if (!devRows.length || !(await timingSafeEqualStr(secret, devRows[0].gateway_token))) {
+          if (!devRows.length || !(await this._verifyStoredSecret(secret, devRows[0].gateway_token))) {
             return oauthErr("invalid_client", "Invalid client credentials", 401);
           }
           const epoch = Number(devRows[0].token_epoch || devRows[0].created_at || 1000);
@@ -960,7 +1089,10 @@ export class RegistryHub extends DurableObject {
           return json({ error: "unsupported_grant_type" }, 400);
         }
 
-        const rows = this.sql.exec("SELECT * FROM oauth_codes WHERE code = ?", String(body.code || "")).toArray();
+        const rawCode = String(body.code || "");
+        if (!rawCode || rawCode.startsWith("sha256:")) return oauthErr("invalid_grant", "Unknown code");
+        const codeHash = await this._hashToken(rawCode);
+        const rows = this.sql.exec("SELECT * FROM oauth_codes WHERE code = ?", codeHash).toArray();
         if (!rows.length) return oauthErr("invalid_grant", "Unknown code");
         const rec = rows[0];
         this.sql.exec("DELETE FROM oauth_codes WHERE code = ?", rec.code);
@@ -976,14 +1108,14 @@ export class RegistryHub extends DurableObject {
         if (cliRows.length) {
           const cli = cliRows[0];
           if (cli.client_secret || (cli.token_endpoint_auth_method && cli.token_endpoint_auth_method !== "none")) {
-            if (!body.client_secret || !(await timingSafeEqualStr(String(body.client_secret), cli.client_secret))) {
+            if (!(await this._verifyStoredSecret(String(body.client_secret || ""), cli.client_secret))) {
               return oauthErr("invalid_client", "Invalid client_secret", 401);
             }
             clientAuthenticated = true;
           }
         } else if (rec.client_id === rec.device_id) {
           const devRows = this.sql.exec("SELECT gateway_token FROM devices WHERE device_id = ?", rec.device_id).toArray();
-          if (!devRows.length || !body.client_secret || !(await timingSafeEqualStr(String(body.client_secret), devRows[0].gateway_token))) {
+          if (!devRows.length || !(await this._verifyStoredSecret(String(body.client_secret || ""), devRows[0].gateway_token))) {
             return oauthErr("invalid_client", "Invalid client_secret", 401);
           }
           clientAuthenticated = true;

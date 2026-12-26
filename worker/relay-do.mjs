@@ -1,8 +1,8 @@
 // RelayHub Durable Object (SQLite + WebSocket Hibernation + Workers RPC):
-// Manages per-device auth cache, workspaces, mode ('auto'|'bypass'), command approvals, diffs, and RPC relay.
+// Manages per-device auth cache, workspaces, mode ('readonly'|'auto'|'bypass'), command approvals, diffs, and RPC relay.
 
 import { DurableObject } from "cloudflare:workers";
-import { isMutatingFileToolCall, isUnsafeBrowserCode } from "../shared/operation-policy.mjs";
+import { DEFAULT_GATEWAY_MODE, isMutatingFileToolCall, isUnsafeBrowserCode } from "../shared/operation-policy.mjs";
 import { CATALOG_TOOLS_SCHEMA, builtinSchemas, isSchemaMode, TOOLS_SCHEMA } from "../shared/protocol.mjs";
 import { assessCommandRisk } from "../shared/risk.mjs";
 import { containsSensitiveCredential, redactSensitiveText } from "../shared/sensitive.mjs";
@@ -870,7 +870,7 @@ export class RelayHub extends DurableObject {
       online: Boolean(clientWs),
       deviceName: this._getKv("deviceName", null),
       clientInfo: clientMeta || null,
-      mode: this._getKv("mode", "auto"),
+      mode: this._getKv("mode", DEFAULT_GATEWAY_MODE),
       automationStop: this._getAutomationStop(),
       ocrMode: this._getKv("ocrMode", "off"),
       stdSessionProbe: this._getKv("stdSessionProbe", false) === true,
@@ -965,7 +965,7 @@ export class RelayHub extends DurableObject {
     return canonicalJson(normalized);
   }
 
-  _checkDiagnosticsDispatchPolicy(args = {}, mode = this._getKv("mode", "auto"), opts = {}) {
+  _checkDiagnosticsDispatchPolicy(args = {}, mode = this._getKv("mode", DEFAULT_GATEWAY_MODE), opts = {}) {
     const targetWs = opts.ws !== undefined ? opts.ws : this._getClientSocket();
     if (opts.requireReady) {
       if (!targetWs || (targetWs.readyState !== undefined && targetWs.readyState !== 1)) {
@@ -1133,7 +1133,7 @@ export class RelayHub extends DurableObject {
       const policy = this._getEffectiveExternalPolicy(toolName);
       const original = this._fallbackOriginalName(toolName, policy?.originalName);
       const projectTask = policy?.engine === "project_test" && isProjectTaskName(original);
-      if ((projectTask || isUnsafeBrowserCode(original)) && this._getKv("mode", "auto") !== "auto") {
+      if ((projectTask || isUnsafeBrowserCode(original)) && this._getKv("mode", DEFAULT_GATEWAY_MODE) !== "auto") {
         return { ok: false, reason: "Error: " + (projectTask ? "project_task" : original) + " is only allowed in auto mode." };
       }
       if (projectTask && !this._clientHasCap("project-task-v1", ws)) {
@@ -1141,7 +1141,7 @@ export class RelayHub extends DurableObject {
       }
     }
     if (toolName === "code_diagnostics") {
-      const liveMode = this._getKv("mode", "auto");
+      const liveMode = this._getKv("mode", DEFAULT_GATEWAY_MODE);
       const diagCheck = this._checkDiagnosticsDispatchPolicy(rawArgs, liveMode, { ws, requireReady: true });
       if (!diagCheck.allowed) {
         return { ok: false, reason: diagCheck.reason };
@@ -1228,7 +1228,7 @@ export class RelayHub extends DurableObject {
     }
     const payload = {
       type: "sync_config",
-      mode: this._getKv("mode", "auto"),
+      mode: this._getKv("mode", DEFAULT_GATEWAY_MODE),
       ocrMode: this._getKv("ocrMode", "off"),
       workspaces: this._getKv("workspaces", []),
       workspacesVersion,
@@ -1879,7 +1879,7 @@ export class RelayHub extends DurableObject {
   }
 
   async _handleToolCall(name, args = {}, opts = {}, mCtx = null) {
-    const mode = this._getKv("mode", "auto");
+    const mode = this._getKv("mode", DEFAULT_GATEWAY_MODE);
     if (mCtx) mCtx.mode = mode === "auto" || mode === "bypass" || mode === "readonly" ? mode : "other";
     const escalateMs = opts.escalateMs ?? DEFAULT_ESCALATE_MS;
 
@@ -2808,7 +2808,7 @@ export class RelayHub extends DurableObject {
       type: "patch",
       automationStop: finalStop,
       stdSessionProbe: false,
-      mode: this._getKv("mode", "auto"),
+      mode: this._getKv("mode", DEFAULT_GATEWAY_MODE),
       approvals: this._queryApprovals(),
       jobs: this._queryJobs(),
     }));
@@ -2866,7 +2866,7 @@ export class RelayHub extends DurableObject {
     if (this._isAutomationStopped() && mode !== "readonly") {
       return failRes(409, "[AUTOMATION STOPPED] Cannot switch mode while automation is stopped; resume explicitly (restores readonly) first.");
     }
-    const prevMode = this._getKv("mode", "auto");
+    const prevMode = this._getKv("mode", DEFAULT_GATEWAY_MODE);
     this._setKv("mode", mode);
     if (prevMode !== mode) revokeTaskGrant(this, "Mode changed", REVOKE_PENDING);
     this._syncClientConfig();
@@ -2986,7 +2986,7 @@ export class RelayHub extends DurableObject {
     }
     const isBatch = input && typeof input === "object" && !Array.isArray(input) && Array.isArray(input.checkpointIds) && input.checkpointIds.length > 0;
     const action = isBatch ? "restore_batch" : "restore";
-    if (this._getKv("mode", "auto") === "readonly" && isMutatingFileToolCall("checkpoints", { action })) {
+    if (this._getKv("mode", DEFAULT_GATEWAY_MODE) === "readonly" && isMutatingFileToolCall("checkpoints", { action })) {
       return failRes(403, `[READ-ONLY LOCKED] Checkpoint ${action} modifies files and is blocked in readonly mode.`);
     }
     if (isBatch) {

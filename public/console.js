@@ -42,6 +42,7 @@ let stdSessionProbeInFlight = false;
 const revokedTaskGrantIds = new Set();
 let metricsConnState = "loading";
 let rawGwToken = "";
+let hasGwToken = false;
 let gwRevealed = false;
 let pendingDeleteId = "";
 let cmdFilterText = "";
@@ -94,14 +95,34 @@ function maskToken(t) {
 
 function renderGwToken() {
   const el = document.getElementById("gwToken");
-  if (!el) return;
-  el.textContent = gwRevealed ? rawGwToken : maskToken(rawGwToken);
+  const toggleBtn = document.getElementById("toggleGwBtn");
+  const copyBtn = document.getElementById("btnCopyGw");
+  const canView = Boolean(rawGwToken);
+  if (el) {
+    if (canView) {
+      el.textContent = gwRevealed ? rawGwToken : maskToken(rawGwToken);
+    } else if (hasGwToken) {
+      el.textContent = "已哈希存储（仅创建/轮换时显示一次）";
+    } else {
+      el.textContent = "";
+    }
+  }
+  if (toggleBtn) {
+    toggleBtn.disabled = !canView;
+    toggleBtn.textContent = canView && gwRevealed ? "隐藏" : "显示";
+    toggleBtn.setAttribute("aria-pressed", canView && gwRevealed ? "true" : "false");
+  }
+  if (copyBtn) {
+    copyBtn.disabled = !canView;
+  }
 }
 
-function toggleGwReveal(btn) {
+function toggleGwReveal() {
+  if (!rawGwToken) {
+    showToast("设备密钥已哈希存储，仅创建或轮换时显示一次", true);
+    return;
+  }
   gwRevealed = !gwRevealed;
-  btn.textContent = gwRevealed ? "隐藏" : "显示";
-  btn.setAttribute("aria-pressed", gwRevealed ? "true" : "false");
   renderGwToken();
 }
 
@@ -289,6 +310,7 @@ function resetDeviceViewForSwitch(nextDeviceId = "") {
   currentState = null;
   currentDeviceName = "";
   rawGwToken = "";
+  hasGwToken = false;
   gwRevealed = false;
   pendingDeleteId = "";
   pendingDeleteCtx = null;
@@ -543,12 +565,8 @@ async function loadDevice(id) {
     document.getElementById("devId").textContent = info.device.device_id;
     document.getElementById("mcpUrl").textContent = location.origin + "/mcp/" + info.device.device_id;
     rawGwToken = info.device.gateway_token || "";
+    hasGwToken = !rawGwToken && info.device.has_gateway_token !== false;
     gwRevealed = false;
-    const toggleBtn = document.getElementById("toggleGwBtn");
-    if (toggleBtn) {
-      toggleBtn.textContent = "显示";
-      toggleBtn.setAttribute("aria-pressed", "false");
-    }
     renderGwToken();
     if (info.state) {
       if (Object.prototype.hasOwnProperty.call(info.state, "automationMetrics")) {
@@ -1033,7 +1051,7 @@ function updateCountersAndTelemetry(s) {
   const aps = s.approvals || [];
   const cmds = s.commands || [];
   const diffs = s.diffs || [];
-  const mode = (s.mode === "bypass" || s.mode === "readonly") ? s.mode : "auto";
+  const mode = (s.mode === "bypass" || s.mode === "auto") ? s.mode : "readonly";
   const pendingCount = aps.filter((a) => a.status === "pending").length;
   const enabledWsCount = wss.filter((w) => w.enabled !== false).length;
 
@@ -1207,7 +1225,7 @@ function renderState(s) {
     : "等待客户端上报主机信息";
   if (hostMetaEl.textContent !== nextHostMeta) hostMetaEl.textContent = nextHostMeta;
 
-  const mode = (s.mode === "bypass" || s.mode === "readonly") ? s.mode : "auto";
+  const mode = (s.mode === "bypass" || s.mode === "auto") ? s.mode : "readonly";
   const modePill = document.getElementById("modePill");
   if (modePill.textContent !== mode) modePill.textContent = mode;
   const segTrack = document.querySelector(".seg-track");
@@ -1842,6 +1860,8 @@ async function rotateToken() {
     const res = await api("/api/admin/devices/" + encodeURIComponent(ctx.deviceId) + "/rotate-token", { method: "POST" });
     if (!isSameActionContext(ctx)) return;
     rawGwToken = res.gatewayToken || "";
+    if (rawGwToken) hasGwToken = false;
+    gwRevealed = false;
     renderGwToken();
     showToast("已轮换设备密钥并推送同步");
   } catch (err) {
@@ -1863,6 +1883,10 @@ function openDeleteDialog() {
 }
 
 async function copyText(id, btn) {
+  if (id === "gwToken" && !rawGwToken) {
+    showToast("设备密钥已哈希存储，仅创建或轮换时显示一次", true);
+    return;
+  }
   const txt = id === "gwToken"
     ? rawGwToken
     : (id === "pairingCodeValue" ? currentPairingCode : (document.getElementById(id)?.textContent || ""));

@@ -1,6 +1,6 @@
 // Composite batch_tools validation, step orchestration, and 38s background job escalation for RelayHub.
 
-import { requiresMandatoryApproval } from "../shared/operation-policy.mjs";
+import { DEFAULT_GATEWAY_MODE, requiresMandatoryApproval } from "../shared/operation-policy.mjs";
 import { retainLogText } from "./relay-retention.mjs";
 import { assessCommandRisk } from "../shared/risk.mjs";
 import { containsSensitiveCredential } from "../shared/sensitive.mjs";
@@ -331,7 +331,7 @@ export async function runBatchToolsExecution(hub, spec, customRpcId = "", execCt
     const toolArgs = st.arguments && typeof st.arguments === "object" && !Array.isArray(st.arguments) ? st.arguments : {};
     const stepRpcId = customRpcId ? `${customRpcId}_${idx}` : `rpc_${randomToken(8)}`;
 
-    const liveMode = hub._getKv("mode", "auto");
+    const liveMode = hub._getKv("mode", DEFAULT_GATEWAY_MODE);
     if (toolName === "hub_call") {
       if (
         Object.prototype.hasOwnProperty.call(toolArgs, "__approvalContext") ||
@@ -436,7 +436,7 @@ export async function runBatchToolsExecution(hub, spec, customRpcId = "", execCt
       const stepTimeoutMs = getBatchStepRpcTimeoutMs(toolName, toolArgs, null);
       let effectiveArgs = toolArgs;
       if (toolName === "code_diagnostics") {
-        const liveMode = hub._getKv("mode", "auto");
+        const liveMode = hub._getKv("mode", DEFAULT_GATEWAY_MODE);
         if (typeof hub._checkDiagnosticsDispatchPolicy === "function") {
           const diagCheck = hub._checkDiagnosticsDispatchPolicy(toolArgs, liveMode);
           if (!diagCheck?.allowed) {

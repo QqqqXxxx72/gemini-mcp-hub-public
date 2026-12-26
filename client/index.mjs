@@ -581,6 +581,7 @@ export async function runClient(cliOptions = null) {
 
   const prevDeviceId = serverChanged ? "" : cfg.deviceId || "";
   const prevDeviceSecret = serverChanged ? "" : cfg.deviceSecret || "";
+  const prevGatewayToken = serverChanged ? "" : cfg.gatewayToken || "";
   const maxStartupRetries =
     args.maxStartupRetries !== undefined ? Number(args.maxStartupRetries) : args.subcommand === "init" ? 1 : Infinity;
 
@@ -601,7 +602,7 @@ export async function runClient(cliOptions = null) {
     name: reg.name,
     mcpUrl: reg.mcpUrl,
     wsUrl: reg.wsUrl,
-    gatewayToken: reg.gatewayToken,
+    gatewayToken: reg.gatewayToken || prevGatewayToken,
     defaultWorkspace,
     ...preservedLocalCfg,
   };

@@ -72,7 +72,7 @@ npm run deploy:worker
 node client/index.mjs
 ```
 
-注册凭据保存在 `%USERPROFILE%\.gemini-mcp-hub\config.json`。启动后使用终端中的 **MCP URL** 和控制台生成的短期配对码。默认网关模式为 `Auto`，低风险操作可自动执行。首次连接前核对工作区，建议在控制台切换至 `ReadOnly` 后再接入宿主。
+注册凭据保存在 `%USERPROFILE%\.gemini-mcp-hub\config.json`。**新注册设备默认网关模式为 `ReadOnly`（fail-closed）**，仅允许只读检查；核对工作区后再在 Web 控制台切换至 `Auto` 以启用写入与受控命令（已有实例保留已保存模式不变）。`gatewayToken`、`deviceSecret`、`oauth_clients.client_secret` 与 `oauth_codes.code` 在网关 SQLite 中均以单向 SHA-256 哈希落盘，仅在创建或轮换时显示一次；启动后使用终端中的 **MCP URL** 与控制台生成的 **2 分钟一次性配对码**接入宿主。
 
 日常启动会复用已保存的配置。若要改用 Windows 后台守护方式，先停止前台客户端，再使用以下命令。
 

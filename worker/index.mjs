@@ -350,10 +350,10 @@ async function handleRequest(request, env, url) {
 
         const devRes = await reg.fetch(`https://do/devices/${encodeURIComponent(deviceId)}`);
         if (!devRes.ok) return await failAuth();
-        const { device } = await devRes.json();
 
         // Accept device gatewayToken, 2-min one-time pairing code, OR admin password
-        let authorized = await timingSafeEqualStr(secret, device.gateway_token);
+        const gwCheck = await reg.verifyGatewayToken(deviceId, secret);
+        let authorized = Boolean(gwCheck?.valid);
         if (!authorized) {
           const pairRes = await reg.consumePairingCode(deviceId, secret);
           if (pairRes?.ok) authorized = true;
@@ -750,8 +750,9 @@ async function handleRequest(request, env, url) {
       return jsonRes({
         deviceId: dev.deviceId,
         name: dev.name,
-        gatewayToken: dev.gatewayToken,
-        deviceSecret: dev.deviceSecret,
+        ...(dev.gatewayToken ? { gatewayToken: dev.gatewayToken } : {}),
+        ...(dev.deviceSecret ? { deviceSecret: dev.deviceSecret } : {}),
+        ...(dev.hasGatewayToken !== undefined ? { hasGatewayToken: dev.hasGatewayToken } : {}),
         mcpUrl: `${origin}/mcp/${dev.deviceId}`,
         wsUrl: `${wsProto}//${url.host}/ws/client`,
       });
@@ -783,7 +784,6 @@ async function handleRequest(request, env, url) {
         tokenEpoch: verData.tokenEpoch,
         gatewayTokenHash: verData.gatewayTokenHash,
         deviceSecretHash: verData.deviceSecretHash,
-        gatewayToken: verData.gatewayToken,
         deviceName: verData.name,
         deleted: false,
       });

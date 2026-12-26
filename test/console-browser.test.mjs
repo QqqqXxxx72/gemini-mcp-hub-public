@@ -290,6 +290,29 @@ async function run() {
       servers: grantBackend.serversFile,
     });
 
+    // Verify newly registered devices default to fail-closed readonly before switching to auto for write tests
+    const loginRes = await fetch(`${baseUrl}/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: vars.ADMIN_PASSWORD }),
+    });
+    assert.equal(loginRes.status, 200);
+    const adminCookie = loginRes.headers.get("set-cookie").split(";")[0];
+    for (const cli of [cliA, cliB]) {
+      const initSnap = await fetch(`${baseUrl}/api/admin/devices/${encodeURIComponent(cli.cfg.deviceId)}`, {
+        headers: { Cookie: adminCookie },
+      }).then((r) => r.json());
+      assert.equal(initSnap.state?.mode, "readonly", `Fresh device ${cli.cfg.name} must default to readonly`);
+      assert.equal(initSnap.device?.gateway_token, undefined, "admin device GET must omit gateway_token");
+      assert.equal(initSnap.device?.has_gateway_token, true, "admin device GET must set has_gateway_token: true");
+      const setAutoRes = await fetch(`${baseUrl}/api/admin/devices/${encodeURIComponent(cli.cfg.deviceId)}/policy`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: adminCookie },
+        body: JSON.stringify({ mode: "auto" }),
+      });
+      assert.equal(setAutoRes.status, 200);
+    }
+
     // 1) Seed single edit + 2-file batch edit on VerifyDevA
     const singleRes = await callMcp(baseUrl, cliA.cfg.deviceId, cliA.cfg.gatewayToken, "edit_file", {
       path: "single.txt",

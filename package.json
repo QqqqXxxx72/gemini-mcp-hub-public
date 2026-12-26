@@ -41,6 +41,6 @@
     "wrangler": "^4.0.0"
   },
   "dependencies": {
-    "playwright-core": "1.66.0-alpha-2026-11-18"
+    "playwright-core": "1.66.1"
   }
 }

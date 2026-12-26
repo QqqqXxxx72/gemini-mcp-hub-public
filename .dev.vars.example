@@ -1,0 +1,3 @@
+ADMIN_PASSWORD=change-me-strong-admin-password
+CLIENT_TOKEN=change-me-strong-client-token
+SESSION_SECRET=change-me-32-char-random-session-secret

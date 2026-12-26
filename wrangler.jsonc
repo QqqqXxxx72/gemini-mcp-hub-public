@@ -1,0 +1,32 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gemini-mcp-hub",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2025-10-01",
+  "minify": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "observability": {
+    "enabled": true
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "REGISTRY_HUB",
+        "class_name": "RegistryHub"
+      },
+      {
+        "name": "RELAY_HUB",
+        "class_name": "RelayHub"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RegistryHub", "RelayHub"]
+    }
+  ]
+}

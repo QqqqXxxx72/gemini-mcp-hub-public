@@ -1,0 +1,46 @@
+{
+  "name": "gemini-mcp-hub",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "description": "Self-hosted Cloudflare Worker + Node.js Local MCP Hub gateway with Playwright browser automation (GeminiMcpHub)",
+  "scripts": {
+    "sync:assets": "node scripts/sync-shared-assets.mjs",
+    "sync:check": "node scripts/sync-shared-assets.mjs --check",
+    "predev:worker": "node scripts/sync-shared-assets.mjs",
+    "predeploy:worker": "node scripts/sync-shared-assets.mjs && node scripts/check-worker-bundle.mjs",
+    "dev:worker": "wrangler dev",
+    "deploy:worker": "wrangler deploy",
+    "start:client": "node client/index.mjs",
+    "client:start": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/client-daemon.ps1 -Action start",
+    "client:stop": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/client-daemon.ps1 -Action stop",
+    "client:restart": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/client-daemon.ps1 -Action restart",
+    "client:toggle": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/client-daemon.ps1 -Action toggle",
+    "client:status": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/client-daemon.ps1 -Action status",
+    "client:logs": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/client-daemon.ps1 -Action logs",
+    "autostart:install": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-autostart.ps1",
+    "autostart:uninstall": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/uninstall-autostart.ps1",
+    "check:worker-size": "node scripts/check-worker-bundle.mjs",
+    "check:release": "node scripts/check-release.mjs",
+    "test:hub": "node test/hub.test.mjs",
+    "test:ego": "node test/ego-browser.test.mjs",
+    "test:ego:live": "node test/ego-live.test.mjs",
+    "test:safety": "node test/p1-safety.test.mjs && node test/p1-round2.test.mjs && node test/h1-h4-p2.test.mjs h1 h2 h3 && node test/post-h4-regressions.test.mjs delete cas",
+    "test:protocol": "node test/p2-protocol.test.mjs && node test/h1-h4-p2.test.mjs h4 p2 && node test/post-h4-regressions.test.mjs approval",
+    "test:regressions": "node test/h1-h4-p2.test.mjs && node test/post-h4-regressions.test.mjs",
+    "test:maintenance": "node test/maintenance.test.mjs",
+    "test:features": "node test/features-diag-search-context.test.mjs",
+    "test:browser": "node test/console-browser.test.mjs",
+    "test:e2e": "node test/e2e.test.mjs",
+    "test": "node scripts/sync-shared-assets.mjs --check && node test/maintenance.test.mjs && node test/local-authority.test.mjs && node test/approval-integrity.test.mjs && node test/automation-stop.test.mjs && node test/task-grant-client.test.mjs && node test/task-grant-worker.test.mjs && node test/task-grant-console.test.mjs && node test/features-diag-search-context.test.mjs && node test/p1-safety.test.mjs && node test/p1-round2.test.mjs && node test/p2-protocol.test.mjs && node test/h1-h4-p2.test.mjs && node test/post-h4-regressions.test.mjs && node test/ego-browser.test.mjs && node test/hub.test.mjs && node test/e2e.test.mjs && node test/console-browser.test.mjs && node test/native-read-command.test.mjs && node test/windows-syntax-helper.test.mjs && node test/windows-syntax-client.test.mjs && node test/windows-syntax-integration.test.mjs && node test/project-git.test.mjs && node test/project-npm.test.mjs && node test/project-inspect.test.mjs && node test/edit-preflight-config.test.mjs && node test/edit-preflight.test.mjs && node test/edit-preflight-windows.test.mjs && node test/project-test-client.test.mjs && node test/project-test-scope.test.mjs && node test/project-test-helper.test.mjs && node test/project-test-worker.test.mjs && node test/worker-budget.test.mjs && node test/automation-metrics.test.mjs && node test/metrics-console.test.mjs && node test/project-task-scope.test.mjs && node test/project-task-client.test.mjs && node test/project-task-worker.test.mjs && node test/project-task-console.test.mjs && node test/command-compact.test.mjs && node test/s12-s14-lightweight.test.mjs && node test/batch1-security-quality.test.mjs && node test/batch2-hardening-perf.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.0-alpha-2026-11-18"
+  }
+}

@@ -1,0 +1,107 @@
+{
+  "servers": {
+    "playwright": {
+      "enabled": false,
+      "engine": "inprocess",
+      "allowUnsafeBrowserCode": false,
+      "args": [
+        "--browser",
+        "chrome",
+        "--user-data-dir",
+        "${STATE_DIR}/pw-profile"
+      ],
+      "toolPrefix": "pw__",
+      "timeoutSec": 90,
+      "approvalPolicy": "auto",
+      "approvalTools": ["browser_run_code_unsafe", "browser_evaluate"],
+      "blockedDomains": ["localhost", "127.0.0.1", "::1", "0.0.0.0"],
+      "allowedDomains": [],
+      "allowTools": [
+        "browser_navigate",
+        "browser_navigate_back",
+        "browser_snapshot",
+        "browser_click",
+        "browser_type",
+        "browser_fill_form",
+        "browser_select_option",
+        "browser_press_key",
+        "browser_wait_for",
+        "browser_tabs",
+        "browser_evaluate",
+        "browser_run_code_unsafe",
+        "browser_take_screenshot",
+        "browser_handle_dialog",
+        "browser_hover",
+        "browser_close"
+      ]
+    },
+    "playwright_cdp": {
+      "enabled": false,
+      "engine": "inprocess",
+      "allowUnsafeBrowserCode": false,
+      "args": [
+        "--cdp-endpoint",
+        "http://127.0.0.1:9222"
+      ],
+      "toolPrefix": "pw__",
+      "timeoutSec": 90,
+      "approvalPolicy": "auto",
+      "approvalTools": ["browser_run_code_unsafe", "browser_evaluate"],
+      "blockedDomains": ["localhost", "127.0.0.1", "::1", "0.0.0.0"],
+      "allowedDomains": [],
+      "allowTools": [
+        "browser_navigate",
+        "browser_navigate_back",
+        "browser_snapshot",
+        "browser_click",
+        "browser_type",
+        "browser_fill_form",
+        "browser_select_option",
+        "browser_press_key",
+        "browser_wait_for",
+        "browser_tabs",
+        "browser_evaluate",
+        "browser_run_code_unsafe",
+        "browser_take_screenshot",
+        "browser_handle_dialog",
+        "browser_hover",
+        "browser_close"
+      ]
+    },
+    "ego": {
+      "enabled": false,
+      "engine": "ego",
+      "profileMode": "isolated",
+      "profileId": "",
+      "allowPersonalProfile": false,
+      "toolPrefix": "ego__",
+      "timeoutSec": 90,
+      "approvalPolicy": "always",
+      "strictAllowlist": true,
+      "blockedDomains": ["localhost", "127.0.0.1", "::1", "0.0.0.0"],
+      "allowedDomains": [],
+      "allowTools": [
+        "task_create",
+        "navigate",
+        "snapshot",
+        "click",
+        "fill",
+        "handoff",
+        "resume",
+        "task_finish"
+      ]
+    },
+    "context7": {
+      "enabled": false,
+      "transport": "http",
+      "url": "https://mcp.context7.com/mcp",
+      "toolPrefix": "context7__",
+      "timeoutSec": 45,
+      "approvalPolicy": "auto",
+      "allowTools": [
+        "resolve-library-id",
+        "query-docs"
+      ]
+    }
+  }
+}

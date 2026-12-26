@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Windows Verify (Node 26)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CI: "true"
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js 26
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+          package-manager-cache: false
+
+      - name: Install dependencies (locked, no scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Generate temporary .dev.vars
+        id: gen_dev_vars
+        run: node scripts/init-test-vars.mjs
+
+      - name: Run release hygiene check
+        run: node scripts/check-release.mjs --self-test
+
+      - name: Scan indexed files
+        run: npm run check:release
+
+      - name: Run test suite
+        run: npm test
+
+      - name: Run Worker bundle size check
+        run: npm run check:worker-size
+
+      - name: Remove temporary .dev.vars
+        if: always() && steps.gen_dev_vars.outcome == 'success'
+        run: |
+          if (Test-Path -LiteralPath '.dev.vars') {
+            Remove-Item -LiteralPath '.dev.vars' -Force
+          }

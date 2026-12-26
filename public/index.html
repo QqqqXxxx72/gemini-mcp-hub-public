@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="color-scheme" content="dark" />
+  <link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.ico?v=ice-2" />
+  <title>GeminiMcpHub 控制台</title>
+  <link rel="modulepreload" href="/console-api.js" />
+  <link rel="modulepreload" href="/console-diffs.js" />
+  <link rel="modulepreload" href="/console-state.js" />
+  <link rel="modulepreload" href="/console-metrics.js" />
+  <link rel="modulepreload" href="/console-approvals.js" />
+  <link rel="modulepreload" href="/console-external.js" />
+  <link rel="modulepreload" href="/domain-policy.js" />
+  <link rel="stylesheet" href="/console.css" />
+</head>
+<body>
+<a href="#appMain" class="skip-link visually-hidden">跳至主内容</a>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <svg width="26" height="26" viewBox="0 0 36 36" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+        <defs><linearGradient id="gmhNavG" x1="4" y1="3" x2="32" y2="33" gradientUnits="userSpaceOnUse"><stop stop-color="#D9FBFF"/><stop offset="0.52" stop-color="#47C6FF"/><stop offset="1" stop-color="#1F3FFF"/></linearGradient></defs>
+        <path d="M18 3L31 10.5V25.5L18 33L5 25.5V10.5L18 3Z" stroke="url(#gmhNavG)" stroke-width="2.4" stroke-linejoin="round" />
+        <path d="M18 11L24 14.5V21.5L18 25L12 21.5V14.5L18 11Z" fill="#47C6FF" fill-opacity="0.22" stroke="#47C6FF" stroke-width="1.6" stroke-linejoin="round" />
+        <circle cx="18" cy="18" r="2.5" fill="#D9FBFF" />
+      </svg>
+      <span class="wordmark">GeminiMcpHub</span>
+    </div>
+
+    <nav id="sectionNav" class="section-nav hidden" aria-label="控制台分区导航">
+      <span id="navHighlight" class="nav-highlight" aria-hidden="true"></span>
+      <a href="#approvalSection" id="navLinkApprovals" aria-current="location">
+        <svg class="nav-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+        <span class="nav-label">审批<span>与运行</span></span>
+        <span id="navPendingBadge" class="nav-count hidden">0</span>
+      </a>
+      <a href="#termDeck">
+        <svg class="nav-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+        <span class="nav-label">审计<span>与 Diff</span></span>
+      </a>
+      <a href="#policySection">
+        <svg class="nav-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>
+        <span class="nav-label">策略<span>与安全</span></span>
+      </a>
+      <a href="#extToolSection">
+        <svg class="nav-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>
+        <span class="nav-label">外部<span> MCP</span></span>
+      </a>
+      <a href="#deviceOverviewSection">
+        <svg class="nav-ico" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>
+        <span class="nav-label">设备<span>与指标</span></span>
+      </a>
+    </nav>
+
+    <div id="topActions" class="top-actions hidden">
+      <label for="deviceSelect" class="visually-hidden">选择设备</label>
+      <select id="deviceSelect"></select>
+      <div class="top-action-btns">
+        <button type="button" id="btnRefresh" class="sec compact" aria-label="刷新" title="刷新">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6.3M20 4v7h-7"/></svg>
+        </button>
+        <button type="button" id="btnLogout" class="sec compact" aria-label="退出登录" title="退出登录">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5M9 12h12m-5-5 5 5-5 5"/></svg>
+        </button>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="container">
+  <section id="loginCard" class="center-stage hidden">
+    <div class="auth-sheet">
+      <div class="auth-head">
+        <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+          <defs><linearGradient id="gmhLoginG" x1="4" y1="3" x2="32" y2="33" gradientUnits="userSpaceOnUse"><stop stop-color="#D9FBFF"/><stop offset="0.52" stop-color="#47C6FF"/><stop offset="1" stop-color="#1F3FFF"/></linearGradient></defs>
+          <path d="M18 3L31 10.5V25.5L18 33L5 25.5V10.5L18 3Z" stroke="url(#gmhLoginG)" stroke-width="2.2" stroke-linejoin="round" />
+          <path d="M18 11L24 14.5V21.5L18 25L12 21.5V14.5L18 11Z" fill="#47C6FF" fill-opacity="0.22" stroke="#47C6FF" stroke-width="1.5" stroke-linejoin="round" />
+          <circle cx="18" cy="18" r="2.5" fill="#D9FBFF" />
+        </svg>
+        <span class="sheet-brand">GeminiMcpHub</span>
+      </div>
+      <h1>网关控制台</h1>
+      <form id="loginForm">
+        <label for="loginPw">管理员密码</label>
+        <div class="input-wrap">
+          <input id="loginPw" name="password" type="password" autocomplete="current-password" required enterkeyhint="done" placeholder="输入 ADMIN_PASSWORD" />
+          <button type="button" class="sec compact" id="toggleLoginPw" aria-pressed="false">显示</button>
+        </div>
+        <div id="loginErr" class="err-banner login-err hidden" role="alert"></div>
+        <button type="submit" class="auth-submit">登录控制台</button>
+      </form>
+    </div>
+  </section>
+
+  <main id="appMain" tabindex="-1" class="hidden">
+    <section id="emptyDeviceCard" class="center-stage hidden">
+      <div class="auth-sheet empty-auth-sheet">
+        <div class="auth-head">
+          <svg width="34" height="34" viewBox="0 0 36 36" fill="none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+            <defs><linearGradient id="gmhEmptyG" x1="4" y1="3" x2="32" y2="33" gradientUnits="userSpaceOnUse"><stop stop-color="#D9FBFF"/><stop offset="0.52" stop-color="#47C6FF"/><stop offset="1" stop-color="#1F3FFF"/></linearGradient></defs>
+            <path d="M18 3L31 10.5V25.5L18 33L5 25.5V10.5L18 3Z" stroke="url(#gmhEmptyG)" stroke-width="2.2" stroke-linejoin="round" />
+            <path d="M18 11L24 14.5V21.5L18 25L12 21.5V14.5L18 11Z" fill="#47C6FF" fill-opacity="0.22" stroke="#47C6FF" stroke-width="1.5" stroke-linejoin="round" />
+            <circle cx="18" cy="18" r="2.5" fill="#D9FBFF" />
+          </svg>
+          <span class="sheet-brand">GeminiMcpHub</span>
+        </div>
+        <h1>暂无已注册设备</h1>
+        <p class="lead">请先在本机终端运行客户端注册命令，完成后点击右上角「刷新」即可接入管理。</p>
+        <pre class="code-block" role="region" aria-label="客户端注册命令" tabindex="0"><code>node client/index.mjs --url &lt;网关地址&gt; --token &lt;CLIENT_TOKEN&gt;</code></pre>
+      </div>
+    </section>
+
+    <div id="deviceContent">
+      <!-- Safety & Active Session Banners -->
+      <section id="automationStopBar" class="surface-section stop-bar" aria-live="polite" aria-label="紧急自动化停止控制">
+        <div class="stop-bar-main">
+          <strong id="automationStopStatus" class="stop-bar-title">自动化运行中</strong>
+          <span id="automationStopNote" class="stop-bar-note">仅控制 GeminiMcpHub 管理的自动化调用；无法强杀用户自行打开的浏览器、终端或其他不受管程序。</span>
+        </div>
+        <div class="stop-bar-actions">
+          <button type="button" id="btnStopAllAutomation" class="danger-solid compact">停止全部自动化</button>
+          <button type="button" id="btnResumeAutomation" class="ok compact hidden">恢复（进入只读）</button>
+        </div>
+      </section>
+
+      <section id="taskGrantBar" class="surface-section task-grant-bar hidden" aria-live="polite" aria-label="当前任务级临时授权">
+        <div class="task-grant-bar-main">
+          <div class="task-grant-bar-head">
+            <strong id="taskGrantTitle" class="task-grant-bar-title">当前生效的任务级临时授权</strong>
+            <span id="taskGrantStatus" class="srv-badge">生效中</span>
+          </div>
+          <div class="task-grant-meta">
+            <span class="task-grant-chip">工具: <span id="taskGrantTool" class="mono"></span></span>
+            <span class="task-grant-chip">任务标记: <span id="taskGrantTag" class="mono"></span></span>
+            <span class="task-grant-chip">剩余次数: <span id="taskGrantRemaining" class="mono">0</span></span>
+            <span class="task-grant-chip">过期时间: <span id="taskGrantExpires" class="mono"></span></span>
+          </div>
+          <span id="taskGrantNote" class="task-grant-bar-note">仅限当前独占任务会话内完全相同的低风险只读外部查询；不会展示密钥、凭据或授权编号。</span>
+        </div>
+        <div class="task-grant-bar-actions">
+          <button type="button" id="btnRevokeTaskGrant" class="danger-outline compact" disabled>撤销临时授权</button>
+        </div>
+      </section>
+
+      <!-- Compact Real Operations Header Strip -->
+      <section class="surface-section ops-strip telemetry-deck" aria-label="设备状态概览">
+        <div class="ops-identity">
+          <div class="dev-head">
+            <div class="dev-title-wrap">
+              <div id="devTitleDisplay" class="dev-title-display">
+                <h1 id="devTitle" class="dev-title" title="点击自定义设备名称">我的设备</h1>
+                <button type="button" id="btnEditDevName" class="icon-btn" aria-label="自定义设备名称" title="自定义设备名称">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.121 2.121 0 1 1 3 3L7 19l-4 1 1-4Z" />
+                  </svg>
+                </button>
+              </div>
+              <form id="devNameForm" class="dev-name-form hidden" novalidate>
+                <label for="devNameInput" class="visually-hidden">自定义设备名称</label>
+                <input id="devNameInput" name="name" type="text" required maxlength="64" spellcheck="false" autocomplete="off" enterkeyhint="done" placeholder="输入自定义设备名称" />
+                <button type="submit" id="btnSaveDevName" class="ok compact">保存</button>
+                <button type="button" id="btnCancelDevName" class="sec compact">取消</button>
+              </form>
+            </div>
+            <span id="onlinePill" class="status-line"><span class="dot" aria-hidden="true"></span><span id="onlineText">离线</span></span>
+          </div>
+
+          <div class="ops-status-row">
+            <span class="telemetry-status">
+              <span id="telemetryStateDot" class="t-dot" aria-hidden="true"></span>
+              <span id="telemetryStateLabel" class="t-state">STANDBY</span>
+            </span>
+            <span id="telemetryModeTag" class="t-mode">AUTO</span>
+            <span id="telemetrySummary" class="ops-summary">等待设备状态</span>
+            <span id="telemetryLoadText" class="visually-hidden">STANDBY</span>
+          </div>
+          <div id="hostMeta" class="host-meta">等待客户端上报主机信息</div>
+        </div>
+
+        <div class="kpi-grid ops-kpis">
+          <div class="kpi-tile">
+            <div class="kpi-tile-head">
+              <div class="kpi-label">待审批请求</div>
+              <svg class="kpi-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></svg>
+            </div>
+            <div id="metricPending" class="kpi-value">0</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-tile-head">
+              <div class="kpi-label">已启用工作区</div>
+              <svg class="kpi-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>
+            </div>
+            <div id="metricWorkspaces" class="kpi-value">0</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-tile-head">
+              <div class="kpi-label">近期命令审计</div>
+              <svg class="kpi-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+            </div>
+            <div id="metricCommands" class="kpi-value">0</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-tile-head">
+              <div class="kpi-label">近期文件变更</div>
+              <svg class="kpi-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v14"/><path d="M5 10h14"/><path d="M5 21h14"/></svg>
+            </div>
+            <div id="metricDiffs" class="kpi-value">0</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Zone 1: Approvals & Active Jobs (Primary Focus Above the Fold) -->
+      <section id="approvalSection" class="surface-section" aria-labelledby="approvalsHeading">
+        <div class="section-head">
+          <h2 id="approvalsHeading" class="section-title"><svg class="sec-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg><span>待审批高危操作</span></h2>
+          <div class="section-head-right">
+            <span id="approvalCountNote" class="muted"></span>
+            <button type="button" id="btnNotify" class="sec compact">开启桌面通知</button>
+          </div>
+        </div>
+        <div id="approvalList"></div>
+        <details id="approvalHistoryWrap" class="history-fold hidden">
+          <summary id="approvalHistorySummary" class="history-fold-summary">近期审批历史</summary>
+          <div id="approvalHistoryList" class="history-fold-body"></div>
+        </details>
+      </section>
+
+      <section id="jobsSection" class="surface-section hidden" aria-labelledby="jobsHeading">
+        <div class="section-head">
+          <h2 id="jobsHeading" class="section-title">运行中后台任务</h2>
+          <div class="section-head-right">
+            <span id="jobsCountNote" class="muted"></span>
+          </div>
+        </div>
+        <div id="jobsList"></div>
+      </section>
+
+      <!-- Zone 2: Live Audit & Diff Workbench -->
+      <div id="termDeck" class="panel-stack">
+        <section class="surface-section term-panel" aria-labelledby="cmdHeading">
+          <div class="section-head">
+            <h2 id="cmdHeading" class="section-title"><svg class="sec-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg><span>最近命令审计</span></h2>
+            <div class="section-head-actions">
+              <span id="cmdCountNote" class="muted"></span>
+              <button id="btnToggleAllCmd" type="button" class="sec compact hidden" aria-expanded="false">全部展开</button>
+            </div>
+          </div>
+          <search class="term-toolbar" aria-label="过滤命令审计">
+            <label for="cmdFilter" class="visually-hidden">过滤命令记录</label>
+            <input id="cmdFilter" type="search" class="term-filter" spellcheck="false" autocomplete="off" placeholder="过滤命令 / 状态 / 输出..." />
+          </search>
+          <div id="cmdList" class="term-scroll"></div>
+        </section>
+
+        <section class="surface-section term-panel" aria-labelledby="diffHeading">
+          <div class="section-head">
+            <h2 id="diffHeading" class="section-title"><svg class="sec-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15h6"/><path d="M12 12v6"/></svg><span>文件变更 Diff</span></h2>
+            <span id="diffCountNote" class="muted"></span>
+          </div>
+          <search class="term-toolbar" aria-label="过滤文件变更">
+            <label for="diffFilter" class="visually-hidden">过滤文件变更</label>
+            <input id="diffFilter" type="search" class="term-filter" spellcheck="false" autocomplete="off" placeholder="过滤文件路径或 Diff..." />
+          </search>
+          <div id="diffList" class="term-scroll"></div>
+        </section>
+      </div>
+
+      <!-- Zone 3A: Security Policy & Workspaces -->
+      <div class="panel-stack">
+        <section id="policySection" class="surface-section" aria-labelledby="policyHeading">
+          <div class="section-head">
+            <h2 id="policyHeading" class="section-title"><svg class="sec-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg><span>命令策略与安全</span></h2>
+            <div class="section-head-right">
+              <span id="modePill" class="muted">auto</span>
+              <button type="button" id="btnEmergencyReadonly" class="danger-outline compact">紧急暂停写入</button>
+            </div>
+          </div>
+
+          <fieldset class="seg-fieldset" aria-label="命令审批模式">
+            <div class="seg-track">
+              <input type="radio" id="modeReadonly" name="policyMode" value="readonly" />
+              <label for="modeReadonly">ReadOnly（只读）</label>
+              <input type="radio" id="modeAuto" name="policyMode" value="auto" />
+              <label for="modeAuto">Auto（白名单审批）</label>
+              <input type="radio" id="modeBypass" name="policyMode" value="bypass" />
+              <label for="modeBypass">Bypass（直接执行）</label>
+              <span class="seg-thumb" aria-hidden="true"></span>
+            </div>
+          </fieldset>
+          <p id="policyDesc" class="policy-note">仅只读安全白名单命令免审批直接运行，高危命令与删除操作需在此点击批准。</p>
+
+          <div id="runtimeGuardsBar" class="guard-strip">
+            <div class="guard-item">
+              <span class="guard-badge on">输出脱敏：已开启</span>
+            </div>
+            <div class="guard-item guard-ocr">
+              <span class="muted">截图文本兜底</span>
+              <div class="ext-actions" role="group" aria-label="截图文本兜底模式">
+                <button type="button" id="btnOcrOff" class="sec compact" aria-pressed="true">关闭</button>
+                <button type="button" id="btnOcrWin" class="sec compact" aria-pressed="false">Windows 离线 OCR</button>
+              </div>
+            </div>
+          </div>
+
+          <hr class="divider" />
+
+          <details class="pw-disclosure">
+            <summary class="pw-summary">
+              <span>修改管理员密码</span>
+              <svg class="pw-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </summary>
+            <div class="pw-disclosure-body">
+              <form id="pwForm" class="pw-grid" novalidate>
+                <div>
+                  <label for="curPw">当前管理员密码</label>
+                  <input id="curPw" name="currentPassword" type="password" autocomplete="current-password" required enterkeyhint="next" data-error="curPwError" placeholder="输入当前密码" />
+                  <div id="curPwError" class="field-error">请输入当前管理员密码。</div>
+                </div>
+                <div>
+                  <label for="newPw">新密码</label>
+                  <span id="pwRules" class="hint">至少 8 个字符</span>
+                  <div class="input-wrap">
+                    <input id="newPw" name="newPassword" type="password" autocomplete="new-password" required minlength="8" enterkeyhint="done" aria-describedby="pwRules" data-error="newPwError" placeholder="输入新密码" />
+                    <button type="button" class="sec compact" id="toggleNewPw" aria-pressed="false">显示</button>
+                  </div>
+                  <div id="newPwError" class="field-error">新密码长度不能少于 8 个字符。</div>
+                </div>
+                <div class="pw-submit-row">
+                  <button type="submit" class="sec">更新管理员密码</button>
+                  <span id="pwMsg" class="muted"></span>
+                </div>
+              </form>
+            </div>
+          </details>
+        </section>
+
+        <section id="wsSection" class="surface-section" aria-labelledby="wsHeading">
+          <div class="section-head">
+            <h2 id="wsHeading" class="section-title"><svg class="sec-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg><span>工作区路径隔离</span></h2>
+          </div>
+          <form id="wsForm" class="ws-form">
+            <label for="wsInput" class="visually-hidden">新增工作区路径</label>
+            <input id="wsInput" type="text" required spellcheck="false" placeholder="输入本地目录路径，例如 D:\\Projects\\my-app" />
+            <button type="submit">添加工作区</button>
+          </form>
+          <div id="wsList"></div>
+        </section>
+      </div>
+
+      <!-- Zone 3B: Full-Width External MCP Management -->
+      <section id="extToolSection" class="surface-section ext-section-full" aria-labelledby="extSrvHeading">
+        <div id="extServerWrap" class="ext-server-wrap">
+          <div class="section-head">
+            <h2 id="extSrvHeading" class="section-title"><svg class="sec-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg><span>外部 MCP 服务与目录管理</span></h2>
+            <div class="ext-actions">
+              <button type="button" id="btnQuickContext7" class="sec compact">+ 接入 Context7</button>
+              <button type="button" id="btnAddExtServer" class="sec compact">+ 新增 MCP</button>
+              <button type="button" id="btnReloadExtHub" class="sec compact">全部重载</button>
+            </div>
+          </div>
+          <div id="extReadonlyHint" class="warn-banner ext-readonly-note hidden">只读熔断模式 (ReadOnly) 下已禁止新增、修改或重载外部 MCP 配置。</div>
+          <div id="extServerList"></div>
+        </div>
+        <div id="extToolListWrap" class="ext-tools-block hidden">
+          <div class="ext-head">
+            <h3>外部工具策略开关</h3>
+            <span id="extToolNote" class="muted"></span>
+          </div>
+          <div id="extToolList"></div>
+        </div>
+      </section>
+
+      <!-- Zone 3C: Browser Domain Policy -->
+      <section id="domainPolicySection" class="surface-section" aria-labelledby="domainPolicyHeading">
+        <div class="section-head">
+          <h2 id="domainPolicyHeading" class="section-title"><svg class="sec-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></svg><span>浏览器域名黑白名单与放行</span></h2>
+          <div class="section-head-right">
+            <button type="button" id="btnQuickAllowSsh" class="sec compact">一键放行 127.0.0.1:3456</button>
+            <button type="button" id="btnResetDomainPolicy" class="sec compact">恢复默认</button>
+          </div>
+        </div>
+        <div class="domain-toolbar">
+          <label id="strictAllowLabel" class="domain-toggle">
+            <input id="strictAllowToggle" type="checkbox" />
+            <span>严格白名单模式（仅允许白名单内域名与端口）</span>
+          </label>
+        </div>
+        <div class="domain-grid">
+          <div class="domain-col">
+            <div class="domain-col-head">
+              <strong>白名单（放行）</strong>
+              <span id="allowDomainCount" class="muted">0 项</span>
+            </div>
+            <form id="allowDomainForm" class="domain-form">
+              <label for="allowDomainInput" class="visually-hidden">新增白名单域名或端口</label>
+              <input id="allowDomainInput" type="text" required spellcheck="false" autocomplete="off" placeholder="如 127.0.0.1:3456、http://127.0.0.1:3456/ 或 github.com" />
+              <button type="submit" class="sec compact">添加放行</button>
+            </form>
+            <div id="allowDomainList"></div>
+          </div>
+
+          <div class="domain-col">
+            <div class="domain-col-head">
+              <strong>黑名单（拦截）</strong>
+              <span id="blockDomainCount" class="muted">0 项</span>
+            </div>
+            <form id="blockDomainForm" class="domain-form">
+              <label for="blockDomainInput" class="visually-hidden">新增黑名单域名或地址</label>
+              <input id="blockDomainInput" type="text" required spellcheck="false" autocomplete="off" placeholder="如 localhost、127.0.0.1 或 example.com" />
+              <button type="submit" class="danger-outline compact">加入黑名单</button>
+            </form>
+            <div id="blockDomainList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Zone 4: Device Credentials & Low-Risk Automation Metrics -->
+      <section id="deviceOverviewSection" class="surface-section device-creds" aria-labelledby="deviceCredsHeading">
+        <div class="section-head">
+          <h2 id="deviceCredsHeading" class="section-title"><svg class="sec-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 18v3c0 .6.4 1 1 1h4v-3h3v-3h2l1.4-1.4a6.5 6.5 0 1 0-4-4Z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></svg><span>设备接入与密钥管理</span></h2>
+          <div class="section-head-right">
+            <button type="button" id="btnGenPairingCode" class="ok compact">生成 2 分钟配对码</button>
+            <button type="button" id="btnRotateToken" class="sec compact">轮换设备密钥</button>
+            <button type="button" id="btnDeleteDevice" class="danger-outline compact">删除设备</button>
+          </div>
+        </div>
+        <div class="kv-list">
+          <div class="kv-row">
+            <div class="kv-main">
+              <span class="kv-label">Device ID</span>
+              <span id="devId" class="mono"></span>
+            </div>
+          </div>
+          <div class="kv-row">
+            <div class="kv-main">
+              <span class="kv-label">MCP 接入地址</span>
+              <span id="mcpUrl" class="mono"></span>
+            </div>
+            <div class="kv-actions">
+              <button type="button" id="btnCopyMcp" class="sec compact">复制</button>
+            </div>
+          </div>
+          <div class="kv-row">
+            <div class="kv-main">
+              <span class="kv-label">设备密钥 (gatewayToken)</span>
+              <span id="gwToken" class="mono"></span>
+            </div>
+            <div class="kv-actions">
+              <button type="button" class="sec compact" id="toggleGwBtn" aria-pressed="false">显示</button>
+              <button type="button" id="btnCopyGw" class="sec compact">复制</button>
+            </div>
+          </div>
+        </div>
+        <div id="pairingCodeBox" class="pairing-box hidden" aria-live="polite">
+          <div class="pairing-main">
+            <span class="kv-label">一次性 OAuth 配对码</span>
+            <span id="pairingCodeValue" class="mono pairing-code">----</span>
+          </div>
+          <div class="pairing-actions">
+            <span id="pairingCountdown" class="muted pairing-timer">120s</span>
+            <button type="button" id="btnCopyPairingCode" class="sec compact">复制</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="automationMetricsSection" class="surface-section metrics-strip" aria-labelledby="automationMetricsHeading">
+        <div class="metrics-head">
+          <div class="metrics-title-wrap">
+            <h2 id="automationMetricsHeading" class="metrics-title"><svg class="sec-ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg><span>低风险自动执行指标（DO 持久统计）</span></h2>
+            <span id="metricsStatusBadge" class="srv-badge">等待快照</span>
+          </div>
+          <div class="metrics-head-right">
+            <button type="button" id="btnStdSessionProbe" class="sec compact" aria-pressed="false" title="仅在标准 MCP initialize 时签发只观测会话头，不启用任何临时授权">标准会话探测: 关闭</button>
+            <span id="metricsWindow" class="muted mono">窗口: —</span>
+          </div>
+        </div>
+        <div class="metrics-grid">
+          <div class="metrics-tile">
+            <div class="metrics-label">低风险成功率（Auto）</div>
+            <div id="metricsLowRiskRate" class="metrics-value">—</div>
+            <div id="metricsLowRiskFraction" class="metrics-sub mono">分子/分母: —</div>
+          </div>
+          <div class="metrics-tile">
+            <div class="metrics-label">人工批准次数</div>
+            <div id="metricsHumanApproved" class="metrics-value">—</div>
+            <div id="metricsHumanDecisionsNote" class="metrics-sub mono">含临时授权: — · 拒绝: —</div>
+          </div>
+          <div class="metrics-tile">
+            <div class="metrics-label">低风险统计排除项</div>
+            <div id="metricsLowRiskExcluded" class="metrics-sub metrics-sub-primary mono">未知风险: — · 高风险: — · 批量: —</div>
+            <div id="metricsRequestsNote" class="metrics-sub mono">请求分项: —</div>
+          </div>
+        </div>
+        <div id="metricsMetaNote" class="metrics-meta muted mono hidden"></div>
+        <div id="metricsLimitsNote" class="metrics-limits">按设备定长计数持久化于 DO SQLite（跨休眠/重启/部署保留，清空/删除设备即清零）；不含轮询、检索、审批取回、授权复用、Bypass、ReadOnly、高/未知风险、批量及已停止/删除设备；无可靠任务 ID，不提供任务级指标。</div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<dialog id="resumeAutomationDialog" aria-labelledby="resumeAutomationDialogTitle">
+  <div class="dialog-body">
+    <h1 id="resumeAutomationDialogTitle">确认恢复设备自动化</h1>
+    <p id="resumeAutomationDialogDesc">恢复后设备将进入 ReadOnly（只读）模式，不会复活已撤回的待批操作或旧任务。如需写入或执行命令，请恢复后再手动切换权限模式。</p>
+    <div class="dialog-actions">
+      <button type="button" id="btnCancelResumeAutomation" class="sec">取消</button>
+      <button type="button" id="btnConfirmResumeAutomation" class="ok">确认恢复为只读</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="deleteDialog" aria-labelledby="deleteDialogTitle">
+  <div class="dialog-body">
+    <h1 id="deleteDialogTitle">确认删除设备</h1>
+    <p id="deleteDialogDesc">删除后，该设备的 WSS 隧道以及所有已授权的 OAuth 令牌将立即作废。</p>
+    <form method="dialog" class="dialog-actions">
+      <button type="submit" value="cancel" class="sec" autofocus>取消</button>
+      <button type="submit" value="confirm" class="danger-solid">确认删除</button>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="extServerDialog" class="ext-server-dialog" aria-labelledby="extSrvDialogTitle">
+  <div class="dialog-body">
+    <h1 id="extSrvDialogTitle">新增外部 MCP 服务</h1>
+    <p id="extSrvDialogDesc">配置保存至本地 <code>~/.gemini-mcp-hub/servers.json</code> 并即时热挂载；默认采用 Catalog 按需检索以节省上下文。</p>
+    <form id="extServerForm" class="ext-form" novalidate>
+      <div id="extPresetBar" class="ext-preset-bar">
+        <span class="muted ext-preset-label">常用预设：</span>
+        <button type="button" id="btnPresetContext7" class="sec compact">Context7（最新库文档查询）</button>
+      </div>
+      <div class="ext-form-grid">
+        <div>
+          <label for="extSrvId">服务标识 (serverId)</label>
+          <input id="extSrvId" name="serverId" type="text" required maxlength="48" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="none" placeholder="例如 context7、idea 或 github" />
+        </div>
+        <div>
+          <label for="extSrvPrefix">工具名前缀 (toolPrefix)</label>
+          <input id="extSrvPrefix" name="toolPrefix" type="text" maxlength="64" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="none" placeholder="默认 &lt;serverId&gt;__" />
+        </div>
+        <div>
+          <label for="extSrvTransport">传输协议</label>
+          <select id="extSrvTransport" name="transport">
+            <option value="stdio">STDIO（本地命令行子进程，仅限本机编辑）</option>
+            <option value="http" selected>Streamable HTTP（推荐远程/IDE）</option>
+            <option value="sse">Legacy SSE（传统事件流）</option>
+          </select>
+        </div>
+        <div>
+          <label for="extSrvExposure">上下文暴露模式</label>
+          <select id="extSrvExposure" name="exposureMode">
+            <option value="catalog" selected>Catalog 目录按需检索（推荐）</option>
+            <option value="direct">Direct 工具直接全量暴露</option>
+          </select>
+        </div>
+        <div>
+          <label for="extSrvApproval">默认审批策略</label>
+          <select id="extSrvApproval" name="approvalPolicy">
+            <option value="auto" selected>auto（默认进入控制台审批；仍受全局模式与单工具覆盖影响，强制规则不变）</option>
+            <option value="bypass">bypass（仅跳过非强制工具默认审批；仍受全局模式与单工具覆盖影响，强制规则不变）</option>
+            <option value="always">always（强制人工审批，不可被 Bypass/Allow 降级）</option>
+          </select>
+        </div>
+        <div>
+          <label for="extSrvTimeout">调用超时（10–300 秒）</label>
+          <input id="extSrvTimeout" name="timeoutSec" type="number" min="10" max="300" step="1" value="60" />
+        </div>
+      </div>
+
+      <label class="domain-toggle ext-enable-toggle">
+        <input id="extSrvEnabled" name="enabled" type="checkbox" checked />
+        <span>启用此服务（保存后立即尝试连接并暴露工具）</span>
+      </label>
+
+      <div id="extStdioFields" class="ext-transport-fields">
+        <div>
+          <label for="extSrvCommand">启动命令 (command)</label>
+          <input id="extSrvCommand" name="command" type="text" spellcheck="false" autocomplete="off" placeholder="例如 npx、node、python 或 D:\\IDEA\\bin\\idea64.exe" />
+        </div>
+        <div>
+          <label for="extSrvArgs">命令参数 (args，每行一个)</label>
+          <textarea id="extSrvArgs" name="args" rows="3" spellcheck="false" placeholder="-y&#10;@modelcontextprotocol/server-filesystem&#10;D:\\Projects"></textarea>
+        </div>
+        <div>
+          <label for="extSrvCwd">工作目录 (cwd，可选)</label>
+          <input id="extSrvCwd" name="cwd" type="text" spellcheck="false" autocomplete="off" placeholder="留空则使用客户端默认目录" />
+        </div>
+        <p class="hint">支持填 <code>npx</code> / <code>node</code> / <code>python</code> / <code>uvx</code> 或 <code>.exe</code> 绝对路径；参数按每行一项填写（勿加外层引号），支持 <code>${PROJECT_ROOT}</code>、<code>${STATE_DIR}</code>、<code>${HOME}</code>。</p>
+      </div>
+
+      <div id="extHttpFields" class="ext-transport-fields hidden">
+        <div>
+          <label for="extSrvUrl">MCP 服务端点 URL</label>
+          <input id="extSrvUrl" name="url" type="url" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="none" aria-describedby="extSrvUrlHint" placeholder="例如 https://mcp.context7.com/mcp 或 http://127.0.0.1:64342/sse" />
+        </div>
+        <p id="extSrvUrlHint" class="hint">填写完整端点 URL（Streamable HTTP 通常以 <code>/mcp</code> 结尾，Legacy SSE 通常以 <code>/sse</code> 结尾）；需鉴权时请在下方添加 <code>Authorization</code> 或 <code>context7-api-key</code> 请求头。</p>
+      </div>
+
+      <div id="extContext7Guide" class="ext-guide-box hidden">
+        <div class="ext-guide-head">
+          <strong>Context7 文档查询配置说明</strong>
+          <button type="button" id="btnAddContext7AuthHeader" class="sec compact">+ 填入 API Key 请求头</button>
+        </div>
+        <p class="hint">提供 <code>resolve-library-id</code> 与 <code>query-docs</code> 工具。匿名出口易触发月度限额，建议前往 <a href="https://context7.com/dashboard" target="_blank" rel="noopener noreferrer">context7.com/dashboard</a> 登录并创建免费 API Key（<code>ctx7sk-...</code>，仅显示一次），然后在下方请求头填写 <code>context7-api-key</code>（直接填 Key）或 <code>Authorization</code>（填 <code>Bearer ctx7sk-...</code>）。</p>
+      </div>
+
+      <div id="extKvWrap" class="ext-kv-wrap">
+        <div class="ext-head">
+          <strong id="extKvHeading">环境变量 (env)</strong>
+          <button type="button" id="btnAddExtKvRow" class="sec compact">+ 添加一项</button>
+        </div>
+        <p class="hint">已保存的敏感键值不回显明文；可点标记移除已有键，或在下方添加/覆盖键值对。</p>
+        <div id="extExistingKeysList" class="ext-existing-keys hidden"></div>
+        <div id="extKvRows" class="ext-kv-rows"></div>
+      </div>
+
+      <div id="extSrvFormErr" class="err-banner hidden" role="alert"></div>
+
+      <div class="dialog-actions">
+        <button type="button" id="btnCancelExtSrvDialog" class="sec">取消</button>
+        <button type="submit" id="btnSaveExtSrv" class="ok">保存并重载</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<dialog id="wsFenceDialog" class="ext-server-dialog" aria-labelledby="wsFenceDialogTitle">
+  <div class="dialog-body">
+    <h1 id="wsFenceDialogTitle">工作区写入围栏与只读设置</h1>
+    <p id="wsFencePathDesc" class="mono muted"></p>
+    <form id="wsFenceForm" class="ext-form" novalidate>
+      <label class="domain-toggle ext-enable-toggle">
+        <input id="wsFenceReadOnly" type="checkbox" />
+        <span>只读工作区 (readOnly)：禁止所有文件写入、修改、删除、快照恢复及非只读命令</span>
+      </label>
+      <div>
+        <label for="wsFenceAllowed">允许写入围栏 (allowedWriteGlobs，每行或逗号分隔；留空表示不限制)</label>
+        <textarea id="wsFenceAllowed" rows="3" spellcheck="false" placeholder="例如：&#10;src/**&#10;test/**/*.mjs"></textarea>
+      </div>
+      <div>
+        <label for="wsFenceForbidden">禁止写入路径 (forbiddenPaths，每行或逗号分隔；优先级高于允许列表)</label>
+        <textarea id="wsFenceForbidden" rows="3" spellcheck="false" placeholder="例如：&#10;*.lock&#10;config/prod/**"></textarea>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="btnCancelWsFenceDialog" class="sec">取消</button>
+        <button type="submit" class="ok">保存围栏</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<div id="toastRegion" class="toast-region" popover="manual" role="region" aria-label="系统通知"></div>
+<div id="srAnnouncer" class="visually-hidden" aria-live="polite"></div>
+
+<script type="module" src="/console.js"></script>
+</body>
+</html>

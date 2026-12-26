@@ -58,6 +58,7 @@ let currentPairingCode = "";
 let lastNavBadgeSig = "";
 let editingWsFenceIdx = -1;
 let bulkTogglingCmd = false;
+let loginInFlight = false;
 let cardSpotlightInitialized = false;
 let syncNavHighlight = () => {};
 
@@ -385,12 +386,11 @@ function resetDeviceViewForSwitch(nextDeviceId = "") {
 
   const pill = document.getElementById("onlinePill");
   const onlineTxt = document.getElementById("onlineText");
-  const hostMetaEl = document.getElementById("hostMeta");
   const modePill = document.getElementById("modePill");
   const policyDesc = document.getElementById("policyDesc");
   if (pill) pill.className = "status-line";
   if (onlineTxt) onlineTxt.textContent = nextDeviceId ? "加载中..." : "离线";
-  if (hostMetaEl) hostMetaEl.textContent = nextDeviceId ? "正在加载设备状态..." : "等待客户端上报主机信息";
+  setHostMetaMessage(nextDeviceId ? "正在加载设备状态..." : "等待客户端上报主机信息");
   if (modePill) modePill.textContent = "-";
   if (policyDesc) policyDesc.textContent = "";
   for (const metricId of ["metricPending", "metricWorkspaces", "metricCommands", "metricDiffs"]) {
@@ -427,16 +427,59 @@ function showLogin() {
   initSeq++;
   currentDeviceId = "";
   resetDeviceViewForSwitch("");
-  document.getElementById("loginCard").classList.remove("hidden");
-  document.getElementById("appMain").classList.add("hidden");
-  document.getElementById("topActions").classList.add("hidden");
+  document.getElementById("loginCard")?.classList.remove("hidden");
+  document.querySelector(".topbar")?.classList.add("hidden");
+  document.getElementById("appMain")?.classList.add("hidden");
+  document.getElementById("topActions")?.classList.add("hidden");
   document.getElementById("sectionNav")?.classList.add("hidden");
 }
 
-function showApp() {
-  document.getElementById("loginCard").classList.add("hidden");
-  document.getElementById("appMain").classList.remove("hidden");
-  document.getElementById("topActions").classList.remove("hidden");
+function showApp({ hasDevices = true, showNav = hasDevices } = {}) {
+  document.getElementById("loginCard")?.classList.add("hidden");
+  document.querySelector(".topbar")?.classList.remove("hidden");
+  document.getElementById("topActions")?.classList.remove("hidden");
+  document.getElementById("appMain")?.classList.remove("hidden");
+  document.getElementById("emptyDeviceCard")?.classList.toggle("hidden", hasDevices);
+  document.getElementById("deviceContent")?.classList.toggle("hidden", !hasDevices);
+  document.getElementById("sectionNav")?.classList.toggle("hidden", !showNav);
+  if (showNav) syncNavHighlight(true);
+}
+
+function setLoginError(msg) {
+  const errBox = document.getElementById("loginErr");
+  if (!errBox) return;
+  if (msg) {
+    errBox.textContent = msg;
+    errBox.classList.remove("hidden");
+  } else {
+    errBox.textContent = "";
+    errBox.classList.add("hidden");
+  }
+}
+
+function setHostMetaMessage(msg) {
+  const hostMetaEl = document.getElementById("hostMeta");
+  if (!hostMetaEl) return;
+  delete hostMetaEl.dataset.hostSig;
+  if (hostMetaEl.children?.length) hostMetaEl.replaceChildren();
+  if (hostMetaEl.textContent !== msg) hostMetaEl.textContent = msg;
+}
+
+function showAppErrorFallback(errMsg) {
+  const sel = document.getElementById("deviceSelect");
+  if (sel && (!sel.options || !sel.options.length)) {
+    const opt = document.createElement("option");
+    opt.value = "";
+    opt.textContent = "加载失败";
+    sel.replaceChildren(opt);
+  }
+  resetDeviceViewForSwitch("");
+  const titleEl = document.getElementById("devTitle");
+  if (titleEl) titleEl.textContent = "加载失败";
+  const onlineTxt = document.getElementById("onlineText");
+  if (onlineTxt) onlineTxt.textContent = "加载失败";
+  setHostMetaMessage(errMsg);
+  showApp({ hasDevices: true, showNav: false });
 }
 
 async function logout() {
@@ -450,13 +493,31 @@ async function logout() {
   }
 }
 
-async function initApp() {
+async function initApp({ probeSession = false } = {}) {
   const myInitSeq = ++initSeq;
+  const appWasHidden = Boolean(document.getElementById("appMain")?.classList.contains("hidden"));
+  let sessionConfirmed = !probeSession;
   try {
+    if (probeSession) {
+      const session = await api("/api/auth/session", { cache: "no-store" });
+      if (myInitSeq !== initSeq) return false;
+      if (typeof session?.authenticated !== "boolean") {
+        throw new Error("会话状态响应异常");
+      }
+      if (!session.authenticated) {
+        setLoginError("");
+        showLogin();
+        return false;
+      }
+      sessionConfirmed = true;
+    }
+
     const data = await api("/api/admin/devices");
-    if (myInitSeq !== initSeq) return;
-    showApp();
-    devices = data.devices || [];
+    if (myInitSeq !== initSeq) return false;
+    if (!Array.isArray(data?.devices)) {
+      throw new Error("设备列表响应异常");
+    }
+    devices = data.devices;
     const sel = document.getElementById("deviceSelect");
     const optNodes = devices.length
       ? devices.map((d) => {
@@ -474,10 +535,6 @@ async function initApp() {
     sel.replaceChildren(...optNodes);
 
     if (devices.length) {
-      document.getElementById("emptyDeviceCard").classList.add("hidden");
-      document.getElementById("deviceContent").classList.remove("hidden");
-      document.getElementById("sectionNav")?.classList.remove("hidden");
-      syncNavHighlight(true);
       if (!currentDeviceId || !devices.some((d) => d.device_id === currentDeviceId)) {
         currentDeviceId = devices[0].device_id;
       }
@@ -486,20 +543,35 @@ async function initApp() {
         currentDeviceId = sel.value;
         void loadDevice(currentDeviceId);
       };
-      await loadDevice(currentDeviceId);
+      const loaded = await loadDevice(currentDeviceId);
+      if (myInitSeq !== initSeq) return false;
+      return loaded;
     } else {
       currentDeviceId = "";
       resetDeviceViewForSwitch("");
-      document.getElementById("emptyDeviceCard").classList.remove("hidden");
-      document.getElementById("deviceContent").classList.add("hidden");
-      document.getElementById("sectionNav")?.classList.add("hidden");
+      showApp({ hasDevices: false });
+      return true;
     }
-  } catch {}
+  } catch (err) {
+    if (myInitSeq !== initSeq) return false;
+    if (err?.message === "Unauthorized") return false;
+    const errMsg = err?.message || "加载设备列表失败";
+    if (appWasHidden) {
+      if (!sessionConfirmed) {
+        showLogin();
+        setLoginError(errMsg);
+      } else {
+        showAppErrorFallback(errMsg);
+      }
+    }
+    showToast(errMsg, true);
+    return false;
+  }
 }
 
 async function refreshAll() {
-  await initApp();
-  showToast("设备状态已刷新");
+  const ok = await initApp();
+  if (ok) showToast("设备状态已刷新");
 }
 
 function applyDeviceName(name) {
@@ -546,7 +618,7 @@ function closeRenameForm(restoreFocus = false) {
 
 async function loadDevice(id) {
   resetDeviceViewForSwitch(id);
-  if (!id) return;
+  if (!id) return false;
   const seq = deviceLoadSeq;
   const ac = typeof AbortController !== "undefined" ? new AbortController() : null;
   loadAbortController = ac;
@@ -555,7 +627,7 @@ async function loadDevice(id) {
       "/api/admin/devices/" + encodeURIComponent(id) + "?meta=1",
       ac ? { signal: ac.signal } : {}
     );
-    if (seq !== deviceLoadSeq || currentDeviceId !== id) return;
+    if (seq !== deviceLoadSeq || currentDeviceId !== id) return false;
     if (loadAbortController === ac) loadAbortController = null;
     if (!info || !info.device) {
       throw new Error("设备详情响应异常");
@@ -576,18 +648,23 @@ async function loadDevice(id) {
     } else if (info.meta) {
       renderState({ ...info.meta, approvals: [], commands: [], diffs: [], type: "snapshot" });
     }
+    showApp({ hasDevices: true });
     wsCtrl.connect(id, seq);
+    return true;
   } catch (err) {
     if (loadAbortController === ac) loadAbortController = null;
-    if (err?.name === "AbortError" || seq !== deviceLoadSeq || currentDeviceId !== id) return;
+    if (err?.name === "AbortError" || seq !== deviceLoadSeq || currentDeviceId !== id) return false;
     setDeviceInteractive(false);
     const titleEl = document.getElementById("devTitle");
     if (titleEl) titleEl.textContent = "加载失败";
     const onlineTxt = document.getElementById("onlineText");
     if (onlineTxt) onlineTxt.textContent = "加载失败";
-    const hostMetaEl = document.getElementById("hostMeta");
-    if (hostMetaEl) hostMetaEl.textContent = err?.message || "无法加载设备状态";
+    setHostMetaMessage(err?.message || "无法加载设备状态");
+    if (document.getElementById("appMain")?.classList.contains("hidden") || document.getElementById("deviceContent")?.classList.contains("hidden")) {
+      showApp({ hasDevices: true });
+    }
     showToast(err?.message || "加载设备状态失败", true);
+    return false;
   }
 }
 
@@ -1023,7 +1100,7 @@ function updateTelemetryDeck(online, mode, pendingCount, enabledWsCount, automat
   } else if (mode === "readonly") {
     stateCls = "is-danger";
     stateText = "WRITES PAUSED";
-    summaryText = String(enabledWsCount) + " 个授权工作区 · 只读熔断保护中";
+    summaryText = String(enabledWsCount) + " 个授权工作区 · 仅只读检查";
     loadLabel = "READ-ONLY";
   } else if (pendingCount > 0) {
     stateCls = "is-amber";
@@ -1220,10 +1297,26 @@ function renderState(s) {
 
   const meta = s.clientInfo || {};
   const hostMetaEl = document.getElementById("hostMeta");
-  const nextHostMeta = meta.host
-    ? ("主机: " + meta.host + " | 系统: " + (meta.os || "未知"))
-    : "等待客户端上报主机信息";
-  if (hostMetaEl.textContent !== nextHostMeta) hostMetaEl.textContent = nextHostMeta;
+  if (meta.host) {
+    const osStr = meta.os || "未知";
+    const nextHostSig = String(meta.host) + "\u0000" + String(osStr);
+    if (hostMetaEl && hostMetaEl.dataset.hostSig !== nextHostSig) {
+      hostMetaEl.dataset.hostSig = nextHostSig;
+      const hostSpan = document.createElement("span");
+      hostSpan.className = "host-meta-item";
+      hostSpan.textContent = "主机: " + meta.host;
+      const sepSpan = document.createElement("span");
+      sepSpan.className = "host-meta-sep";
+      sepSpan.setAttribute("aria-hidden", "true");
+      sepSpan.textContent = "|";
+      const osSpan = document.createElement("span");
+      osSpan.className = "host-meta-item";
+      osSpan.textContent = "系统: " + osStr;
+      hostMetaEl.replaceChildren(hostSpan, sepSpan, osSpan);
+    }
+  } else {
+    setHostMetaMessage("等待客户端上报主机信息");
+  }
 
   const mode = (s.mode === "bypass" || s.mode === "auto") ? s.mode : "readonly";
   const modePill = document.getElementById("modePill");
@@ -1485,15 +1578,20 @@ function initSectionNav() {
   const targets = links.map(a => document.getElementById(a.hash.slice(1))).filter(Boolean);
   const root = document.documentElement;
   let frame;
+  let trackEdge = 2;
+  const refreshTrackEdge = () => {
+    // Cache the fragment-navigation offset on resize/breakpoint changes instead of per scroll frame.
+    const pad = root ? parseFloat(getComputedStyle(root).scrollPaddingTop) : 0;
+    trackEdge = (Number.isFinite(pad) ? pad : 0) + 2;
+  };
+  refreshTrackEdge();
   const trackSection = () => {
     frame = 0;
     if (!nav.offsetWidth || !targets.length) return;
-    // Use the same offset as native fragment navigation, even when the toolbar wraps.
-    const edge = parseFloat(getComputedStyle(root).scrollPaddingTop) + 2;
     const atEnd = window.scrollY + root.clientHeight >= root.scrollHeight - 1;
     const current = atEnd
       ? targets.at(-1)
-      : targets.findLast(el => el.getBoundingClientRect().top <= edge) || targets[0];
+      : targets.findLast(el => el.getBoundingClientRect().top <= trackEdge) || targets[0];
     if (nav.querySelector('[aria-current="location"]')?.hash !== "#" + current.id) setActive(current.id);
   };
   const scheduleTrack = () => {
@@ -1501,6 +1599,7 @@ function initSectionNav() {
   };
   const ro = new ResizeObserver(() => {
     root.style.setProperty("--bar-height", bar.offsetHeight + "px");
+    refreshTrackEdge();
     positionHighlight(true);
     scheduleTrack();
   });
@@ -1508,6 +1607,7 @@ function initSectionNav() {
   ro.observe(nav);
   // A badge or a padding breakpoint can change the link bounds inside a fixed-width bar.
   ro.observe(links[0], { box: "border-box" });
+  if (root) ro.observe(root);
   window.addEventListener("scroll", scheduleTrack, { passive: true });
 }
 
@@ -2124,23 +2224,72 @@ document.getElementById("diffFilter").addEventListener("input", (e) => {
 
 document.getElementById("loginForm").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (loginInFlight) return;
+  const form = e.currentTarget;
   const pwInput = document.getElementById("loginPw");
-  const errBox = document.getElementById("loginErr");
-  const res = await fetch("/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ password: pwInput.value }),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    errBox.textContent = data.error || "密码错误";
-    errBox.classList.remove("hidden");
-    return;
+  const toggleBtn = document.getElementById("toggleLoginPw");
+  const submitBtn = document.getElementById("btnLoginSubmit") || form?.querySelector?.("button[type='submit']") || form?.querySelector?.("button");
+  const origSubmitText = submitBtn ? submitBtn.textContent : "";
+
+  loginInFlight = true;
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "登录中...";
   }
-  pwInput.value = "";
-  errBox.textContent = "";
-  errBox.classList.add("hidden");
-  await initApp();
+  if (pwInput) pwInput.disabled = true;
+  if (toggleBtn) toggleBtn.disabled = true;
+  setLoginError("");
+
+  try {
+    const res = await fetch("/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password: pwInput ? pwInput.value : "" }),
+    });
+    const rawText = await res.text();
+    let data = null;
+    if (rawText && rawText.trim()) {
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        data = null;
+      }
+    }
+    if (!res.ok) {
+      const msg =
+        (data && typeof data === "object" && (data.error || data.message)) ||
+        (res.status === 401 ? "密码错误" : ("登录失败（HTTP " + res.status + "，服务端返回非预期响应）"));
+      setLoginError(String(msg));
+      return;
+    }
+    if (!data || typeof data !== "object") {
+      setLoginError("登录失败：服务器返回了无效响应（非 JSON）");
+      return;
+    }
+    if (data.ok === false) {
+      setLoginError(String(data.error || data.message || "登录失败"));
+      return;
+    }
+    if (pwInput) pwInput.value = "";
+    setLoginError("");
+    const ok = await initApp();
+    if (!ok && !document.getElementById("loginCard")?.classList.contains("hidden")) {
+      const errBox = document.getElementById("loginErr");
+      if (errBox && !errBox.textContent) {
+        setLoginError("登录会话未生效，请检查浏览器 Cookie 设置后重试");
+      }
+    }
+  } catch (err) {
+    setLoginError("登录请求异常：" + (err?.message || "网络错误，请稍后重试"));
+  } finally {
+    loginInFlight = false;
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      if (origSubmitText) submitBtn.textContent = origSubmitText;
+    }
+    if (pwInput) pwInput.disabled = false;
+    if (toggleBtn) toggleBtn.disabled = false;
+  }
 });
 
 document.getElementById("modeReadonly").addEventListener("change", (e) => { if (e.target.checked) setMode("readonly"); });
@@ -2463,4 +2612,4 @@ deleteDialogEl.addEventListener("close", async (e) => {
 
 document.addEventListener("visibilitychange", () => wsCtrl.handleVisibilityChange());
 
-initApp();
+initApp({ probeSession: true });

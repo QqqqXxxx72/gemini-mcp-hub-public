@@ -35,7 +35,6 @@ export {
   pruneAriaSnapshot,
 };
 
-const IDLE_CLOSE_MS = 10 * 60 * 1000;
 const DEFAULT_ACTION_TIMEOUT_MS = 15000;
 const DEFAULT_NAV_TIMEOUT_MS = 30000;
 const DNS_CACHE_TTL_MS = 15000;

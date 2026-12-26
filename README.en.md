@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <strong>GmnPort</strong> (formerly <code>GeminiMcpHub</code>) — Securely connect local workspaces, terminals, browsers, and external MCP servers to Gemini Web &amp; Desktop.
+  <strong>GmnPort</strong> — Securely connect local workspaces, terminals, browsers, and external MCP servers to Gemini Web &amp; Desktop.
 </p>
 
 <p align="center">
@@ -49,14 +49,65 @@
 
 ---
 
-## Core Features
+## Why GmnPort?
 
-- **Transaction-safe editing & snapshots**: `edit_files_batch` performs preflight checks on 1–10 files, CAS fingerprint guards, inline `verify`, and `rollback_on_fail`. Automatic pre-change safety snapshots (up to 5 MiB) support single or whole-batch recovery via `checkpoints` (`restore` / `restore_batch`), paired with scoped conditional reads (`if_sha256` / `read_tag`).
-- **Long-running auto-escalation**: Slow calls (`run_command`, `batch_tools`, etc.) exceeding ~38s automatically escalate to background `JOB_RUNNING` tasks returning `awaiting_fetch` receipts to prevent duplicate submission; poll or cancel via `job_status`.
-- **Layered security & emergency stop**: OAuth 2.1 + 2-minute one-time pairing codes; DO SQLite schema v4 stores `gatewayToken`, `deviceSecret`, `client_secret`, `oauth_codes`, and tokens as one-way **SHA-256 hashes** (shown once at creation/rotation, pass-the-hash rejected); fail-closed `ReadOnly` default; per-device **Stop All Automation** lock persists across reconnects and withdraws pending approvals.
-- **On-demand browser automation (off by default)**: Built-in in-process `playwright-core` (stable `1.66.1`, isolated persistent Chrome or manual CDP attach) plus optional coexisting `ego-browser`, with domain policy checks and mandatory approvals for high-risk actions.
-- **External MCP aggregation & Catalog mode**: Hot-manage Streamable HTTP and Legacy SSE servers from the Web Console (`stdio` remains local-only in `servers.json`), including a one-click **Context7** preset and **Catalog mode** (`hub_search` / `hub_call`) to save context tokens.
-- **Scoped workspace context injection**: By default collects only `AGENTS.md` / `GUIDE.md` and Skills metadata inside enabled workspaces (never scanning home-directory globals), redacted and truncated before injection.
+Want Gemini Web or Desktop to read your codebase, edit files, run commands, look up docs, or automate a browser—without handing over unrestricted machine access or paying for a VPS and wrestling with port forwarding?
+
+**GmnPort** is a self-hosted personal MCP gateway that puts you in control. Deploy the gateway to your own Cloudflare account for free, start the local client on your machine, and connect your local workspaces, terminal, browser, and external MCP tools to Gemini over a reverse tunnel—**so every sensitive action stays visible, reviewable, and reversible**:
+
+- **Read-only by default, human approval when it matters**: Newly connected devices start read-only so Gemini can inspect code safely before you allow writes. High-risk commands, deletions, and sensitive tools pause for your approval in the Web Console—and if anything looks off, one click on **Stop All Automation** halts everything and withdraws pending requests immediately.
+- **Batch edits without the anxiety**: Read multiple files at once, search across workspaces fast, and apply verified batch edits with automatic pre-change snapshots. If an edit misses the mark, roll back a single file or the entire batch (`restore_batch`) straight from the console.
+- **Less context noise, no timed-out retries**: Re-reading unchanged files skips resending full contents, noisy build and test logs are compacted automatically, and slow commands past ~38s shift cleanly into background jobs (`JOB_RUNNING`) so Gemini tracks completion instead of re-running the same command.
+- **One console for desktop & mobile, plus on-demand extensions**: Check live status, approve actions, and inspect command and diff logs from your laptop or phone. Turn on isolated browser automation (off by default, with private/local IP protection) or connect external MCP servers like Context7 in one click—loaded on demand so they never bloat your context.
+- **Free self-hosting with your keys in your hands**: Runs on the Cloudflare Workers Free tier with zero third-party relays. Devices connect via OAuth 2.1 and 2-minute one-time pairing codes, and all device secrets and tokens are stored as one-way hashes with no plaintext echo.
+
+---
+
+## Detailed Features
+
+GmnPort combines a **self-hosted Cloudflare Worker (dual Durable Object SQLite)**, a **local Node.js client**, and a **zero-bundler Web Console**, bridging local development and automation capabilities to Gemini Web & Desktop over a reverse WSS tunnel.
+
+### 1. Scoped Reads, Batch Search & Transaction-Safe Editing
+
+- **Scoped conditional reads (`if_sha256` / `read_tag`)**: `read_file` and `read_files_batch` (1–10 concurrent files) emit scoped fingerprints (`full:<16hex>` or `L<start>-<end>:<16hex>`) on complete, untruncated reads. Subsequent reads passing `if_sha256` return a compact `[UNCHANGED]` receipt when content is unchanged; whenever output is truncated or trimmed, both client and Worker strip `read_tag` to prevent false matches.
+- **Concurrent batch search (`search_batch`)**: Executes up to 8 concurrent queries unifying `grep`, `find` (accelerated by Windows Everything / macOS Spotlight), `tree`, and `list` while enforcing workspace boundaries and filtering sensitive files (`.env`, `servers.json`, `.git/config`) and escaping symlinks.
+- **Transaction editing, CAS guards & 5 MiB safety snapshots**: `edit_files_batch` runs full preflight validation across 1–10 files with CAS fingerprint protection, inline `verify`, and `rollback_on_fail`. Pre-change snapshots (up to 5 MiB) are recorded automatically for single-file `restore` or whole-batch `restore_batch` via `checkpoints`. Every edit returns a structured `[edit_status]` contract clearly distinguishing safe-to-retry failures from states that must not be blindly retried.
+- **Code outline, static diagnostics & hardened `git_diff`**: `code_outline` extracts symbol outlines; `code_diagnostics` runs trusted static `node --check` by default (project `tsc`/`eslint`/`ruff` require explicit local `allowProjectDiagnostics`); `git_diff` disables hooks/fsmonitor/ssh/filters to block repository config injection; `system_info` supports an optional `project_path` for zero-subprocess read-only inspection of `.git/HEAD` and `package.json`/lockfile dependency parity.
+
+### 2. Controlled Commands, Output Compaction & Background Escalation
+
+- **Built-in literal read-only allowlist (no shell)**: `pwd`, `whoami`, `hostname`, `node -v`, simple literal `echo`, and switchless `ls`/`dir` run via Node built-in APIs without spawning a system shell, allowing safe inspection in `ReadOnly` and `Auto` modes; all other commands follow approval policy.
+- **RTK compact output (`compact: true` by default)**: Built-in zero-dependency output compaction trims noisy build/test logs to preserve context window; pass `compact: false` whenever full raw output is needed.
+- **Multi-step orchestration & `JOB_RUNNING` escalation**: `batch_tools` chains up to 12 sequential or parallel steps; slow `run_command` / `batch_tools` calls exceeding ~38s automatically escalate to background `JOB_RUNNING` tasks returning `outcome: "awaiting_fetch"` and `do_not_resubmit: true` to prevent duplicate execution, with polling and cancellation via `job_status`.
+
+### 3. Layered Security Governance, Local Ceilings & Hashed Credentials
+
+- **Three gateway modes + per-device emergency stop**: New devices start in fail-closed `ReadOnly`; switch in the console to `Auto` (safe reads auto-run, writes/high-risk commands require approval) or `Bypass` (skips standard approvals while **never downgrading mandatory-approval tools**). The top **Stop All Automation** control persists a per-device lock blocking every tool call (including read-only and external tools) and withdrawing pending approvals until manually resumed into `ReadOnly`.
+- **Local ceilings & monotonic narrowing**: Local `config.json` or `--workspaces-file` defines multi-root workspaces plus `disableHostCommands` / `allowProjectDiagnostics` ceilings. The remote Web Console can only narrow permissions (toggle enabled/read-only, add `allowedWriteGlobs` / `forbiddenPaths`), never expand beyond local limits; `.git` writes, NTFS ADS, and symlink escapes are blocked.
+- **OAuth 2.1 + SHA-256 at-rest hashing + encrypted ephemeral approvals**: Paired via OAuth 2.1 and 2-minute one-time codes; DO SQLite schema v4 stores `gatewayToken`, `deviceSecret`, `client_secret`, `oauth_codes`, `oauth_tokens`, and `refresh_token` as one-way **SHA-256 hashes** (plaintext shown once on create/rotate; `sha256:` pass-the-hash rejected). Raw executable payloads for all 5 approval types are stored encrypted via HKDF-SHA256 + AES-256-GCM (10-minute TTL) and purged immediately on consume, deny, disconnect, or emergency stop.
+- **Redaction & placeholder write-back guard**: Tool outputs, diagnostics, local logs (`0o600`), and initial workspace context pass through credential redaction, and writes introducing `[REDACTED]` placeholders back into source files are rejected.
+
+### 4. Zero-Bundler Liquid-Glass Web Console
+
+- **Zero build step, desktop & mobile responsive**: Pure native ES Modules + CSS using the **Night Halftone** liquid-glass design system and CJK anti-faux-bold typography across `320px–1920px` viewports.
+- **Real-time operations & audit workbench**: Live WSS updates for device online status, high-risk approval cards (with expandable diffs, desktop notifications, approve/deny, and batch rollback), searchable command audit & file diff logs, workspace fencing and domain allow/block lists, hot external MCP management, 2-minute pairing codes, one-time-reveal key rotation, and DO SQLite-persisted **low-risk automation metrics**.
+
+### 5. Browser Automation, External MCP Hub & Scoped Context
+
+- **Dual browser engines (off by default)**: Built-in in-process `playwright-core` (stable `1.66.1`, isolated persistent `${STATE_DIR}/pw-profile` or manual CDP attach) blocks private/loopback/metadata IPs with short-TTL DNS checks and enforces mandatory approval on `browser_evaluate`; optional coexisting `ego-browser` exposes 8 mandatory-approval tools with explicit local profile authorization and `handoff` / `resume` human takeover for sign-ins, CAPTCHAs, and 2FA.
+- **External MCP aggregation & Catalog mode**: Aggregates `STDIO` (local `servers.json` only), `Streamable HTTP`, and `Legacy SSE` (hot-managed in the console) with a one-click **Context7** preset; switch between **Catalog mode** (`hub_search` / `hub_call` on-demand discovery) and **Direct mode**, with per-server `auto` / `bypass` / `always` policies, tool allow/deny filters, and domain fences.
+- **Scoped workspace context injection**: Collects only `AGENTS.md` / `GUIDE.md` and Skills metadata inside enabled workspaces by default (never scanning home-directory globals), redacted and truncated into `initialize.instructions` and cleared immediately on disconnect or workspace change.
+
+### 6. Optional Advanced Security Modules (Off by Default)
+
+The following opt-in modules ship disabled and require explicit local setup (see [docs/ADVANCED.md](docs/ADVANCED.md#6-可选安全与自动化增强默认关闭) and [SECURITY.md](SECURITY.md)):
+
+| Optional Module | Platform | Capability |
+| --- | --- | --- |
+| **`windowsSyntaxCheck`** | Windows 10+ x64 | Out-of-workspace SHA-256-pinned zero-capability AppContainer helper (`GmhSyntaxCheck.exe`) for shell-free static JS/ESM syntax checks |
+| **`preflightEdits`** | Cross-platform (`json`) / Windows (`json-js`) | Pre-write syntax validation inside the write lock; aborts entire `edit_files_batch` on preflight failure |
+| **`project_test` / `allowTaskEdits`** | Windows x64 + Node 24.14+ | Scoped local test helper (`GmhProjectTest.exe`) running a pinned test entry or consent-gated edits that commit only after tests pass |
+| **`taskGrantTools`** | Hosts with exclusive `X-MCP-Task: new` sessions | Revocable `1+3` (5-minute) same-task reuse for explicitly allowlisted read-only external HTTP/SSE tools |
 
 ---
 

@@ -514,6 +514,34 @@ async function testSecM3AndWorkerLowFixes() {
     assert.equal(denyRes.headers.get("Referrer-Policy"), "no-referrer");
     assert.equal(denyRes.headers.get("Strict-Transport-Security"), "max-age=31536000; includeSubDomains");
 
+    // Unauthenticated GET /api/auth/session returns 200 { authenticated: false } with no-store; /api/admin/devices stays 401
+    const unauthSessionRes = await worker.fetch(
+      new Request("https://hub.example.com/api/auth/session"),
+      env
+    );
+    assert.equal(unauthSessionRes.status, 200);
+    assert.equal(unauthSessionRes.headers.get("Cache-Control"), "no-store");
+    assert.equal(unauthSessionRes.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.equal(unauthSessionRes.headers.get("Referrer-Policy"), "no-referrer");
+    const unauthSessionJson = await unauthSessionRes.json();
+    assert.deepEqual(unauthSessionJson, { authenticated: false });
+    assert.deepEqual(Object.keys(unauthSessionJson), ["authenticated"]);
+
+    const badCookieSessionRes = await worker.fetch(
+      new Request("https://hub.example.com/api/auth/session", {
+        headers: { Cookie: "gemini_mcp_session=invalid.tampered.token" },
+      }),
+      env
+    );
+    assert.equal(badCookieSessionRes.status, 200);
+    assert.deepEqual(await badCookieSessionRes.json(), { authenticated: false });
+
+    const unauthDevListRes = await worker.fetch(
+      new Request("https://hub.example.com/api/admin/devices"),
+      env
+    );
+    assert.equal(unauthDevListRes.status, 401);
+
     // Admin routes: Cache-Control: no-store + change-password rate limit bucket auth_fail:${ip}
     const { pwVersion } = await reg.hub.getAdminPwVersion();
     const cookieVal = await createSessionCookie(
@@ -525,6 +553,39 @@ async function testSecM3AndWorkerLowFixes() {
       Cookie: `gemini_mcp_session=${encodeURIComponent(cookieVal)}`,
       "CF-Connecting-IP": "198.51.100.7",
     };
+
+    const authSessionRes = await worker.fetch(
+      new Request("https://hub.example.com/api/auth/session", { headers: adminHeaders }),
+      env
+    );
+    assert.equal(authSessionRes.status, 200);
+    assert.equal(authSessionRes.headers.get("Cache-Control"), "no-store");
+    const authSessionJson = await authSessionRes.json();
+    assert.deepEqual(authSessionJson, { authenticated: true });
+    assert.deepEqual(Object.keys(authSessionJson), ["authenticated"]);
+
+    const postSessionRes = await worker.fetch(
+      new Request("https://hub.example.com/api/auth/session", {
+        method: "POST",
+        headers: adminHeaders,
+      }),
+      env
+    );
+    assert.equal(postSessionRes.status, 404);
+
+    // Old pwVersion cookie must fail closed on /api/auth/session (reuses requireAdmin)
+    const staleCookieVal = await createSessionCookie(
+      { role: "admin", pwVersion: pwVersion - 1, exp: Date.now() + 3600_000 },
+      env.SESSION_SECRET
+    );
+    const staleSessionRes = await worker.fetch(
+      new Request("https://hub.example.com/api/auth/session", {
+        headers: { Cookie: `gemini_mcp_session=${encodeURIComponent(staleCookieVal)}` },
+      }),
+      env
+    );
+    assert.equal(staleSessionRes.status, 200);
+    assert.deepEqual(await staleSessionRes.json(), { authenticated: false });
 
     const devListRes = await worker.fetch(
       new Request("https://hub.example.com/api/admin/devices", { headers: adminHeaders }),
@@ -1553,6 +1614,551 @@ async function testCredentialHashingMigrationAndReadonlyDefault() {
   console.log("[PASS] Credential hashing v3->v4 migration, show-once API/UI, pass-the-hash guard & ReadOnly default");
 }
 
+async function testConsoleB1ToB5Regressions() {
+  // B2 CSS & B1 HTML static contracts
+  const cssTxt = await fs.readFile(path.join(ROOT, "public", "console.css"), "utf-8");
+  const htmlTxt = await fs.readFile(path.join(ROOT, "public", "index.html"), "utf-8");
+  assert.ok(htmlTxt.includes('class="topbar hidden"'), "B1: topbar must start hidden to avoid cold-load empty bar");
+  assert.ok(cssTxt.includes("body:has(#appMain.hidden) .topbar"), "B1: CSS must hide topbar whenever appMain is hidden");
+  for (const sel of ["#termDeck", "#policySection", "#extToolSection", "#deviceOverviewSection", "#automationMetricsSection"]) {
+    assert.ok(cssTxt.includes(sel), `B2: missing section selector ${sel}`);
+  }
+  assert.ok(cssTxt.includes("content-visibility: auto;"), "B2: missing content-visibility: auto");
+  assert.ok(cssTxt.includes("contain-intrinsic-block-size: auto"), "B2: missing contain-intrinsic-block-size: auto");
+  assert.ok(
+    cssTxt.includes("@supports not ((content-visibility: auto) and (contain-intrinsic-block-size: auto 1px))"),
+    "B2: missing @supports not fallback"
+  );
+
+  const makeDeferred = () => {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  };
+  const readToasts = (doc) =>
+    Array.from(doc.getElementById("toastRegion").children).map((el) => ({
+      text: el.children[0]?.textContent || el.textContent || "",
+      isError: el.classList.contains("is-error"),
+    }));
+  const clearToasts = (doc) => doc.getElementById("toastRegion").replaceChildren();
+  const sampleState = (name = "B1 Ready Device") => ({
+    deviceName: name,
+    online: true,
+    mode: "auto",
+    ocrMode: "off",
+    workspaces: [{ path: "D:/ws", enabled: true }],
+    approvals: [],
+    commands: [],
+    diffs: [],
+    jobs: [],
+    externalServersState: [],
+    externalToolsState: [],
+  });
+
+  // 1) B5 + B1: Unauthenticated cold boot probes /api/auth/session once, skips /api/admin/devices (no 401), keeps topbar/appMain hidden
+  {
+    const calls = [];
+    const h = await createConsoleHarness({
+      WebSocketImpl: FakeConsoleWs,
+      sessionResponse: null,
+      fetchImpl: async (url, opts = {}) => {
+        calls.push({ url: String(url), cache: opts.cache });
+        if (String(url) === "/api/auth/session") return makeJsonRes({ authenticated: false });
+        throw new Error("Unexpected fetch: " + url);
+      },
+    });
+    try {
+      await h.mount("b5-unauth-boot");
+      assert.deepEqual(calls, [{ url: "/api/auth/session", cache: "no-store" }]);
+      assert.equal(h.doc.getElementById("loginCard").classList.contains("hidden"), false);
+      assert.equal(h.doc.getElementById("topbar").classList.contains("hidden"), true);
+      assert.equal(h.doc.getElementById("appMain").classList.contains("hidden"), true);
+      assert.equal(h.doc.getElementById("sectionNav").classList.contains("hidden"), true);
+    } finally {
+      h.restore();
+    }
+  }
+
+  // 2) B5 + B1: /api/auth/session 500 error is NOT swallowed and does NOT leave blank screen
+  {
+    const calls = [];
+    const h = await createConsoleHarness({
+      WebSocketImpl: FakeConsoleWs,
+      sessionResponse: null,
+      fetchImpl: async (url) => {
+        calls.push(String(url));
+        if (String(url) === "/api/auth/session") return makeJsonRes({ error: "Upstream unavailable" }, 503);
+        throw new Error("Unexpected fetch: " + url);
+      },
+    });
+    try {
+      await h.mount("b5-session-503");
+      assert.deepEqual(calls, ["/api/auth/session"]);
+      assert.equal(h.doc.getElementById("loginCard").classList.contains("hidden"), false, "Must never leave blank screen on session error");
+      assert.match(h.doc.getElementById("loginErr").textContent, /Upstream unavailable/);
+      assert.equal(h.doc.getElementById("loginErr").classList.contains("hidden"), false);
+      assert.ok(readToasts(h.doc).some((t) => t.isError && t.text.includes("Upstream unavailable")));
+    } finally {
+      h.restore();
+    }
+  }
+
+  // 3) B1: Authenticated cold boot keeps topbar & appMain hidden until loadDevice resolves, then reveals atomically
+  {
+    const devDeferred = makeDeferred();
+    let wsRef = null;
+    const h = await createConsoleHarness({
+      WebSocketImpl: class extends FakeConsoleWs {
+        constructor(url) {
+          super(url);
+          wsRef = this;
+        }
+      },
+      fetchImpl: async (url) => {
+        const u = String(url);
+        if (u === "/api/admin/devices") return makeJsonRes({ devices: [{ device_id: "dev_b1", name: "B1 Ready Device" }] });
+        if (u.startsWith("/api/admin/devices/dev_b1?meta=1")) return await devDeferred.promise;
+        return makeJsonRes({ ok: true });
+      },
+    });
+    try {
+      await h.mount("b1-deferred-reveal");
+      // While loadDevice is pending: deviceSelect is populated & mutation controls disabled, but appMain/topbar remain hidden (zero layout jump)
+      assert.equal(h.doc.getElementById("deviceSelect").value, "dev_b1");
+      assert.equal(h.doc.getElementById("btnRotateToken").disabled, true);
+      assert.equal(h.doc.getElementById("appMain").classList.contains("hidden"), true);
+      assert.equal(h.doc.getElementById("topbar").classList.contains("hidden"), true);
+
+      devDeferred.resolve(
+        makeJsonRes({ device: { device_id: "dev_b1", name: "B1 Ready Device" }, meta: sampleState("B1 Ready Device") })
+      );
+      await waitFor(() => !h.doc.getElementById("appMain").classList.contains("hidden"), 2000);
+      assert.equal(h.doc.getElementById("topbar").classList.contains("hidden"), false);
+      assert.equal(h.doc.getElementById("topActions").classList.contains("hidden"), false);
+      assert.equal(h.doc.getElementById("sectionNav").classList.contains("hidden"), false);
+      assert.equal(h.doc.getElementById("deviceContent").classList.contains("hidden"), false);
+      assert.equal(h.doc.getElementById("devTitle").textContent, "B1 Ready Device");
+      assert.equal(h.doc.getElementById("btnRotateToken").disabled, false);
+    } finally {
+      await h.doc.getElementById("btnLogout")?.dispatchEvent({ type: "click" }).catch(() => {});
+      if (wsRef) {
+        wsRef.onclose = null;
+        wsRef.close();
+      }
+      h.restore();
+    }
+  }
+
+  // 4) B1: Cold boot failures (devices list 500 & device detail 500) never leave blank screen; empty devices shows emptyDeviceCard
+  {
+    const hListErr = await createConsoleHarness({
+      WebSocketImpl: FakeConsoleWs,
+      fetchImpl: async (url) => {
+        if (String(url) === "/api/admin/devices") return makeJsonRes({ error: "Registry down" }, 500);
+        return makeJsonRes({ ok: true });
+      },
+    });
+    try {
+      await hListErr.mount("b1-list-500");
+      assert.equal(hListErr.doc.getElementById("appMain").classList.contains("hidden"), false, "Must show error shell instead of blank screen");
+      assert.equal(hListErr.doc.getElementById("topbar").classList.contains("hidden"), false);
+      assert.equal(hListErr.doc.getElementById("devTitle").textContent, "加载失败");
+      assert.match(hListErr.doc.getElementById("hostMeta").textContent, /Registry down/);
+    } finally {
+      hListErr.restore();
+    }
+
+    const hDevErr = await createConsoleHarness({
+      WebSocketImpl: FakeConsoleWs,
+      fetchImpl: async (url) => {
+        if (String(url) === "/api/admin/devices") return makeJsonRes({ devices: [{ device_id: "dev_err", name: "Broken" }] });
+        if (String(url).startsWith("/api/admin/devices/dev_err?meta=1")) return makeJsonRes({ error: "Relay timeout" }, 502);
+        return makeJsonRes({ ok: true });
+      },
+    });
+    try {
+      await hDevErr.mount("b1-dev-502");
+      assert.equal(hDevErr.doc.getElementById("appMain").classList.contains("hidden"), false);
+      assert.equal(hDevErr.doc.getElementById("topbar").classList.contains("hidden"), false);
+      assert.equal(hDevErr.doc.getElementById("devTitle").textContent, "加载失败");
+      assert.match(hDevErr.doc.getElementById("hostMeta").textContent, /Relay timeout/);
+    } finally {
+      hDevErr.restore();
+    }
+
+    const hEmpty = await createConsoleHarness({
+      WebSocketImpl: FakeConsoleWs,
+      fetchImpl: async (url) => {
+        if (String(url) === "/api/admin/devices") return makeJsonRes({ devices: [] });
+        return makeJsonRes({ ok: true });
+      },
+    });
+    try {
+      await hEmpty.mount("b1-empty-devices");
+      assert.equal(hEmpty.doc.getElementById("appMain").classList.contains("hidden"), false);
+      assert.equal(hEmpty.doc.getElementById("topbar").classList.contains("hidden"), false);
+      assert.equal(hEmpty.doc.getElementById("emptyDeviceCard").classList.contains("hidden"), false);
+      assert.equal(hEmpty.doc.getElementById("deviceContent").classList.contains("hidden"), true);
+      assert.equal(hEmpty.doc.getElementById("sectionNav").classList.contains("hidden"), true);
+    } finally {
+      hEmpty.restore();
+    }
+  }
+
+  // 5) B3: ResizeObserver caches scrollPaddingTop; scroll frames do NOT call getComputedStyle; resize refreshes threshold
+  {
+    let roCallback = null;
+    const observed = [];
+    let scrollPaddingPx = "100px";
+    let gcsRootCalls = 0;
+    let scrollHandler = null;
+    const origRO = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+    const origGCS = Object.getOwnPropertyDescriptor(globalThis, "getComputedStyle");
+    const h = await createConsoleHarness({
+      WebSocketImpl: FakeConsoleWs,
+      fetchImpl: async (url) => {
+        if (String(url) === "/api/admin/devices") return makeJsonRes({ devices: [] });
+        return makeJsonRes({ ok: true });
+      },
+    });
+    try {
+      const nav = h.doc.getElementById("sectionNav");
+      const a1 = h.doc.createElement("a");
+      a1.setAttribute("href", "#approvalSection");
+      a1.setAttribute("aria-current", "location");
+      a1.hash = "#approvalSection";
+      const a2 = h.doc.createElement("a");
+      a2.setAttribute("href", "#termDeck");
+      a2.hash = "#termDeck";
+      nav.appendChild(a1);
+      nav.appendChild(a2);
+      Object.defineProperty(nav, "offsetWidth", { value: 400, configurable: true });
+      Object.defineProperty(h.doc.getElementById("topbar"), "offsetHeight", { value: 72, configurable: true });
+      h.doc.documentElement.clientHeight = 800;
+      h.doc.documentElement.scrollHeight = 3000;
+      h.win.scrollY = 0;
+      h.win.addEventListener = (type, fn) => {
+        if (type === "scroll") scrollHandler = fn;
+      };
+      let termTop = 140;
+      h.doc.getElementById("approvalSection").getBoundingClientRect = () => ({ left: 0, top: 20, width: 300, height: 200 });
+      h.doc.getElementById("termDeck").getBoundingClientRect = () => ({ left: 0, top: termTop, width: 300, height: 400 });
+
+      globalThis.ResizeObserver = class {
+        constructor(cb) {
+          roCallback = cb;
+        }
+        observe(el) {
+          observed.push(el);
+        }
+      };
+      globalThis.getComputedStyle = (el) => {
+        if (el === h.doc.documentElement) gcsRootCalls++;
+        return { display: "block", scrollPaddingTop: scrollPaddingPx };
+      };
+
+      await h.mount("b3-nav-ro");
+      assert.ok(roCallback, "B3: ResizeObserver must be created");
+      assert.ok(observed.includes(h.doc.getElementById("topbar")), "B3: ResizeObserver must observe topbar");
+      assert.ok(observed.includes(h.doc.documentElement), "B3: ResizeObserver must observe documentElement");
+      assert.ok(scrollHandler, "B3: scroll listener must be registered");
+
+      const callsAfterInit = gcsRootCalls;
+      // Scroll #1: termTop=140 > edge(102) -> stays on approvalSection, ZERO getComputedStyle calls
+      scrollHandler();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(a1.getAttribute("aria-current"), "location");
+      assert.equal(a2.getAttribute("aria-current"), null);
+
+      // Scroll #2: termTop=90 <= edge(102) -> switches to termDeck, still ZERO getComputedStyle calls
+      termTop = 90;
+      scrollHandler();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(a2.getAttribute("aria-current"), "location");
+      assert.equal(gcsRootCalls, callsAfterInit, "B3: trackSection scroll frames must NOT call getComputedStyle");
+
+      // Responsive breakpoint changes scrollPaddingTop to 160px -> ResizeObserver refreshes cached edge
+      termTop = 150;
+      scrollPaddingPx = "160px";
+      roCallback();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(gcsRootCalls > callsAfterInit, "B3: ResizeObserver must refresh cached scrollPaddingTop");
+      assert.equal(a2.getAttribute("aria-current"), "location", "B3: refreshed edge 162px must keep termDeck active at top=150");
+      const callsAfterResize = gcsRootCalls;
+      scrollHandler();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(gcsRootCalls, callsAfterResize, "B3: subsequent scroll after resize still must NOT call getComputedStyle");
+    } finally {
+      if (!origRO) delete globalThis.ResizeObserver;
+      else Object.defineProperty(globalThis, "ResizeObserver", origRO);
+      if (!origGCS) delete globalThis.getComputedStyle;
+      else Object.defineProperty(globalThis, "getComputedStyle", origGCS);
+      h.restore();
+    }
+  }
+
+  // 6) B4: Login dedupe, disabled state, network & non-JSON handling, finally restore, and refreshAll honest toast
+  {
+    let sessionProbeCount = 0;
+    let loginCalls = 0;
+    let nextLoginHandler = null;
+    let nextDevicesHandler = null;
+    let nextDeviceDetailHandler = null;
+    let wsRef = null;
+    const h = await createConsoleHarness({
+      WebSocketImpl: class extends FakeConsoleWs {
+        constructor(url) {
+          super(url);
+          wsRef = this;
+        }
+      },
+      sessionResponse: null,
+      fetchImpl: async (url, opts = {}) => {
+        const u = String(url);
+        if (u === "/api/auth/session") {
+          sessionProbeCount++;
+          return makeJsonRes({ authenticated: false });
+        }
+        if (u === "/login" && opts.method === "POST") {
+          loginCalls++;
+          return await nextLoginHandler();
+        }
+        if (u === "/api/admin/devices") {
+          return await nextDevicesHandler();
+        }
+        if (u.startsWith("/api/admin/devices/dev_b4?meta=1")) {
+          return await nextDeviceDetailHandler();
+        }
+        return makeJsonRes({ ok: true });
+      },
+    });
+    try {
+      await h.mount("b4-login-and-refresh");
+      assert.equal(sessionProbeCount, 1);
+      const form = h.doc.getElementById("loginForm");
+      const pw = h.doc.getElementById("loginPw");
+      const toggle = h.doc.getElementById("toggleLoginPw");
+      const submitBtn = h.doc.getElementById("btnLoginSubmit");
+      const errBox = h.doc.getElementById("loginErr");
+
+      // Duplicate submit prevention + disabled controls + network error + finally restore
+      const loginDef = makeDeferred();
+      nextLoginHandler = () => loginDef.promise;
+      pw.value = "pw1";
+      const p1 = form.dispatchEvent({ type: "submit" });
+      assert.equal(submitBtn.disabled, true);
+      assert.equal(pw.disabled, true);
+      assert.equal(toggle.disabled, true);
+      const p2 = form.dispatchEvent({ type: "submit" });
+      await p2;
+      assert.equal(loginCalls, 1, "B4: duplicate login submit must be ignored while in flight");
+      loginDef.reject(new TypeError("network down"));
+      await p1;
+      assert.equal(submitBtn.disabled, false);
+      assert.equal(pw.disabled, false);
+      assert.equal(toggle.disabled, false);
+      assert.equal(submitBtn.textContent, "登录控制台");
+      assert.match(errBox.textContent, /network down/);
+      assert.equal(errBox.classList.contains("hidden"), false);
+
+      // HTTP 502 HTML non-JSON error
+      nextLoginHandler = async () => ({
+        ok: false,
+        status: 502,
+        headers: { get: () => "text/html" },
+        text: async () => "<html><body>502 Bad Gateway</body></html>",
+      });
+      await form.dispatchEvent({ type: "submit" });
+      assert.equal(submitBtn.disabled, false);
+      assert.match(errBox.textContent, /502/);
+      assert.doesNotMatch(errBox.textContent, /SyntaxError|<html>/i);
+
+      // HTTP 200 non-JSON response
+      nextLoginHandler = async () => ({
+        ok: true,
+        status: 200,
+        headers: { get: () => "text/plain" },
+        text: async () => "plain ok",
+      });
+      await form.dispatchEvent({ type: "submit" });
+      assert.equal(submitBtn.disabled, false);
+      assert.match(errBox.textContent, /非 JSON/);
+
+      // HTTP 401 JSON error
+      nextLoginHandler = async () => makeJsonRes({ error: "密码错误" }, 401);
+      await form.dispatchEvent({ type: "submit" });
+      assert.equal(submitBtn.disabled, false);
+      assert.equal(errBox.textContent, "密码错误");
+
+      // Successful login -> initApp (no second /api/auth/session probe!) -> loadDevice -> appMain revealed
+      nextLoginHandler = async () => makeJsonRes({ ok: true }, 200);
+      nextDevicesHandler = async () => makeJsonRes({ devices: [{ device_id: "dev_b4", name: "B4 Dev" }] });
+      nextDeviceDetailHandler = async () =>
+        makeJsonRes({ device: { device_id: "dev_b4", name: "B4 Dev" }, meta: sampleState("B4 Dev") });
+      await form.dispatchEvent({ type: "submit" });
+      assert.equal(sessionProbeCount, 1, "B5: post-login initApp must NOT re-probe /api/auth/session");
+      assert.equal(submitBtn.disabled, false);
+      assert.equal(pw.value, "");
+      assert.equal(h.doc.getElementById("appMain").classList.contains("hidden"), false);
+      assert.equal(h.doc.getElementById("loginCard").classList.contains("hidden"), true);
+
+      // refreshAll: list failure must NOT toast "设备状态已刷新"
+      clearToasts(h.doc);
+      nextDevicesHandler = async () => makeJsonRes({ error: "List failed" }, 500);
+      await h.doc.getElementById("btnRefresh").dispatchEvent({ type: "click" });
+      let toasts = readToasts(h.doc);
+      assert.ok(toasts.some((t) => t.isError && t.text.includes("List failed")));
+      assert.ok(!toasts.some((t) => t.text.includes("设备状态已刷新")), "B4: list failure must not toast refreshed");
+
+      // refreshAll: device detail failure must NOT toast "设备状态已刷新"
+      clearToasts(h.doc);
+      nextDevicesHandler = async () => makeJsonRes({ devices: [{ device_id: "dev_b4", name: "B4 Dev" }] });
+      nextDeviceDetailHandler = async () => makeJsonRes({ error: "Detail failed" }, 500);
+      await h.doc.getElementById("btnRefresh").dispatchEvent({ type: "click" });
+      toasts = readToasts(h.doc);
+      assert.ok(toasts.some((t) => t.isError && t.text.includes("Detail failed")));
+      assert.ok(!toasts.some((t) => t.text.includes("设备状态已刷新")), "B4: detail failure must not toast refreshed");
+
+      // refreshAll: stale superseded request must NOT fire an extra refreshed toast
+      clearToasts(h.doc);
+      const staleListDef = makeDeferred();
+      let listAttempt = 0;
+      nextDevicesHandler = () => {
+        listAttempt++;
+        if (listAttempt === 1) return staleListDef.promise;
+        return Promise.resolve(makeJsonRes({ devices: [{ device_id: "dev_b4", name: "B4 Dev" }] }));
+      };
+      nextDeviceDetailHandler = async () =>
+        makeJsonRes({ device: { device_id: "dev_b4", name: "B4 Dev" }, meta: sampleState("B4 Dev") });
+      const r1 = h.doc.getElementById("btnRefresh").dispatchEvent({ type: "click" });
+      const r2 = h.doc.getElementById("btnRefresh").dispatchEvent({ type: "click" });
+      await r2;
+      staleListDef.resolve(makeJsonRes({ devices: [{ device_id: "dev_b4", name: "B4 Dev" }] }));
+      await r1;
+      toasts = readToasts(h.doc);
+      assert.equal(
+        toasts.filter((t) => !t.isError && t.text.includes("设备状态已刷新")).length,
+        1,
+        "B4: only the latest successful refresh may toast refreshed"
+      );
+      assert.equal(sessionProbeCount, 1, "B5: refreshAll must NOT probe /api/auth/session");
+    } finally {
+      await h.doc.getElementById("btnLogout")?.dispatchEvent({ type: "click" }).catch(() => {});
+      if (wsRef) {
+        wsRef.onclose = null;
+        wsRef.close();
+      }
+      h.restore();
+    }
+  }
+
+  console.log("[PASS] B1–B5 console cold-boot CLS, content-visibility, ResizeObserver nav, login/refresh hardening & session probe");
+}
+
+async function testConsoleC1ToC3VisualMobileRegressions() {
+  const cssTxt = await fs.readFile(path.join(ROOT, "public", "console.css"), "utf-8");
+  const htmlTxt = await fs.readFile(path.join(ROOT, "public", "index.html"), "utf-8");
+
+  // C1: Empty approval section collapses section-head spacing & bottom border
+  assert.ok(
+    cssTxt.includes("#approvalSection:has(> #approvalList:empty):has(> #approvalHistoryWrap.hidden) > .section-head"),
+    "C1: CSS must collapse empty approvalSection header spacing/divider"
+  );
+
+  // C2: Concise #extSrvApproval option text preserving mandatory/global rule clarity
+  const selMatch = htmlTxt.match(/<select[^>]*id="extSrvApproval"[^>]*>([\s\S]*?)<\/select>/i);
+  assert.ok(selMatch, "C2: missing #extSrvApproval select");
+  const optTexts = [...selMatch[1].matchAll(/<option[^>]*>([^<]+)<\/option>/gi)].map((m) => m[1].trim());
+  assert.equal(optTexts.length, 3, "C2: expected 3 approvalPolicy options");
+  for (const txt of optTexts) {
+    assert.ok(txt.length <= 28, `C2: option text too verbose for 375px mobile: ${txt}`);
+  }
+  assert.match(optTexts[0], /全局|覆盖|强制/, "C2: auto option must keep global/mandatory rule hint");
+
+  // C3: Mobile host-meta stacking & approval section-head-right alignment rules
+  assert.ok(cssTxt.includes(".host-meta-sep { display: none; }"), "C3: mobile CSS must hide host-meta separator when stacked");
+  assert.ok(
+    cssTxt.includes("#approvalSection .section-head-right { inline-size: 100%; justify-content: space-between;"),
+    "C3: mobile CSS must align approvalSection .section-head-right cleanly across width"
+  );
+
+  // C2 + C3 runtime DOM check: concise readonly summary, structured hostMeta spans, and recovery after error
+  let failDetail = false;
+  let wsRef = null;
+  class C3Ws extends FakeConsoleWs {
+    constructor(url) {
+      super(url);
+      wsRef = this;
+    }
+  }
+  const h = await createConsoleHarness({
+    WebSocketImpl: C3Ws,
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u === "/api/admin/devices") return makeJsonRes({ devices: [{ device_id: "dev_c3", name: "Audit Box" }] });
+      if (u === "/api/admin/devices/dev_c3?meta=1") {
+        if (failDetail) return makeJsonRes({ error: "Temp down" }, 503);
+        return makeJsonRes({
+          device: { device_id: "dev_c3", name: "Audit Box" },
+          state: {
+            deviceName: "Audit Box",
+            online: true,
+            mode: "readonly",
+            clientInfo: { host: "Audit Workstation", os: "win32 10.0.22631" },
+            workspaces: [{ path: "D:\\demo", enabled: true }],
+            approvals: [],
+            commands: [],
+            diffs: [],
+          },
+        });
+      }
+      return makeJsonRes({ ok: true });
+    },
+  });
+  try {
+    await h.mount("c1-c3-visual-mobile");
+    assert.equal(
+      h.doc.getElementById("telemetrySummary").textContent,
+      "1 个授权工作区 · 仅只读检查",
+      "C2: readonly telemetry summary must avoid redundant wording"
+    );
+    const hostMeta = h.doc.getElementById("hostMeta");
+    const items = hostMeta.children.filter((c) => c.classList.contains("host-meta-item"));
+    const seps = hostMeta.children.filter((c) => c.classList.contains("host-meta-sep"));
+    assert.equal(items.length, 2, "C3: hostMeta must render 2 structured .host-meta-item spans");
+    assert.equal(seps.length, 1, "C3: hostMeta must render 1 .host-meta-sep span");
+    assert.equal(items[0].textContent, "主机: Audit Workstation");
+    assert.equal(items[1].textContent, "系统: win32 10.0.22631");
+    assert.equal(seps[0].getAttribute("aria-hidden"), "true");
+
+    // Simulate transient error then recovery with identical host/os: dataset.hostSig must reset so spans re-render
+    failDetail = true;
+    await h.doc.getElementById("btnRefresh").dispatchEvent({ type: "click" });
+    assert.equal(hostMeta.children.length, 0);
+    assert.match(hostMeta.textContent, /Temp down/);
+    failDetail = false;
+    await h.doc.getElementById("btnRefresh").dispatchEvent({ type: "click" });
+    assert.equal(
+      hostMeta.children.filter((c) => c.classList.contains("host-meta-item")).length,
+      2,
+      "C3: hostMeta structured spans must re-render after error recovery"
+    );
+  } finally {
+    await h.doc.getElementById("btnLogout")?.dispatchEvent({ type: "click" }).catch(() => {});
+    if (wsRef) {
+      wsRef.onclose = null;
+      wsRef.close();
+    }
+    h.restore();
+  }
+
+  console.log("[PASS] C1–C3 empty approval collapse, concise copy & mobile hostMeta/header polish");
+}
+
 async function main() {
   await testSecM1DomainPolicyAndDnsGuard();
   await testSecM2OAuthDcrAndRefreshHardening();
@@ -1562,6 +2168,8 @@ async function main() {
   await testClientHotPathsProof();
   await testDeadCodeRemoved();
   await testCredentialHashingMigrationAndReadonlyDefault();
+  await testConsoleB1ToB5Regressions();
+  await testConsoleC1ToC3VisualMobileRegressions();
   console.log("\nALL BATCH 2 HARDENING & PERF REGRESSION TESTS PASSED!");
 }
 

@@ -76,6 +76,11 @@ export async function handleAdminRoutes({ request, env, url, path: p, ip }) {
     );
   }
 
+  if (p === "/api/auth/session" && request.method === "GET") {
+    const admin = await requireAdmin(request, env);
+    return jsonRes({ authenticated: Boolean(admin) }, 200);
+  }
+
   if (p === "/ws/ui" && request.headers.get("Upgrade") === "websocket") {
     if (!checkSameOrigin(request, url)) {
       return jsonRes({ error: "Forbidden: cross-origin WebSocket" }, 403);

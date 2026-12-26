@@ -26,7 +26,7 @@
 <p align="center">
   <a href="https://github.com/QqqqXxxx72/gmnport/actions/workflows/ci.yml"><img src="https://github.com/QqqqXxxx72/gmnport/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <img src="https://img.shields.io/badge/version-v1.0.0-47C6FF?style=flat-square" alt="Version v1.0.0" />
-  <img src="https://img.shields.io/badge/node-%3E%3D%2022.12.0-339933?style=flat-square" alt="Node >= 22.12.0" />
+  <img src="https://img.shields.io/badge/node-%3E%3D%2022.19.0-339933?style=flat-square" alt="Node >= 22.19.0" />
   <img src="https://img.shields.io/badge/Cloudflare_Workers-Free_Tier-F38020?style=flat-square" alt="Cloudflare Workers Free" />
   <img src="https://img.shields.io/badge/tests-42_suites-1F3FFF?style=flat-square" alt="Tests 42 suites" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0F1E34?style=flat-square" alt="License MIT" /></a>
@@ -43,7 +43,7 @@
 </p>
 
 > [!IMPORTANT]
-> - **Prerequisites**: Requires **Node.js `>= 22.12.0`** and a **Cloudflare account** (Free tier supports Workers and Durable Objects SQLite). Optional `project_test` requires Windows x64 + Node 24.14+.
+> - **Prerequisites**: Requires **Node.js `>= 22.19.0`** and a **Cloudflare account** (Free tier supports Workers and Durable Objects SQLite). Optional `project_test` requires Windows x64 + Node 24.14+.
 > - **Fail-closed default**: Newly registered devices start in **`ReadOnly`** mode (read-only checks only). Review workspaces first, then manually switch to `Auto` in the console to allow writes and controlled commands.
 > - **Security boundary**: Workspace path fencing is **not** an OS-level process sandbox. Approved `run_command` / `edit verify` calls execute with the local client's OS privileges (`hostShellIsolated: false`). Pass `--disable-host-commands` locally to block host commands completely.
 

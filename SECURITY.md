@@ -66,7 +66,7 @@
 
 ## 本机受限测试引擎 `project_test`（默认关闭，需本机显式构建启用）
 
-- **适用范围与风险定位**：仅适用 **Windows x64 + Node 24.14+**（项目其余功能保持 Node `>= 22.12.0`）。仅运行本机信任且显式登记的固定测试入口与清单内文件，**不能作为运行恶意代码的安全沙箱；测试结果本身不可信，仅供开发者参考，不得作为提权或发布凭据；也不等于 `npm test` 或构建通过。**
+- **适用范围与风险定位**：仅适用 **Windows x64 + Node 24.14+**（项目其余功能保持 Node `>= 22.19.0`）。仅运行本机信任且显式登记的固定测试入口与清单内文件，**不能作为运行恶意代码的安全沙箱；测试结果本身不可信，仅供开发者参考，不得作为提权或发布凭据；也不等于 `npm test` 或构建通过。**
 - **隔离边界（不夸大）**：通过独立的 `GmhProjectTest.exe`（由 `scripts/build-windows-syntax.ps1 -ProjectTest` 构建，须重新核对 `sha256`）在零 capability AppContainer + `ActiveProcessLimit=1` + `256 MiB` Job 内存上限 + 固定 stdin 虚拟模块内执行；**Node `--permission` 标志仅作纵深防御，不是强隔离**；不承诺绝对安全、防一切逃逸或无竞态。
 - **配置与信任前提**：必须显式传 `--servers <路径>`（禁自动发现）；`config.json`、`servers.json` 与 `helperPath` 均须位于所有本机 MCP 工作区（含已停用）之外；`root` 须为允许工作区的严格子目录。只有初始显式配置包含 `builtin_test` 且通过双路径校验才授权加载，后续全局远程重载不可新增或借道挂载。远程控制台/API 对 `builtin_test` 全只读（禁增改删与单服务重载）；绝对根路径、helper 路径、完整固定哈希及源码不随此工具返回，但相对文件名列表（`projectScope`）会传到网关并可能在策略和审批记录中存储、显示，工具名带范围指纹。
 - **授权与失败语义**：强制 `approvalPolicy: "always"`、`mandatoryApproval: true`、`noBatch: true`、`readOnlyHint: false`，`inputSchema` 为对象且 `additionalProperties: false`（经 `hub_search` + `hub_call` 调用传 `{}`）。单次与 `bypass` 恒校验 `approvalContext`（含非生产参数下）；仅 `allowTaskGrant: true` 且 `Auto` 独占新会话可授权可撤销 `1+3`（`seq=0` 先验 `approvalContext` 再授权后消费，`seq=1..3` 拒收多余 `approvalContext`）。复测仅允许变更显式列出的 `files[]`（`.mjs`/`.cjs`，最多 `16` 份、单份 ≤ `64 KiB`、总载荷 ≤ `256 KiB`、`100`–`10000` ms）；合法断言失败可保留授权复跑。非空参数、禁用态调用及被拒的远程管理/重载仅直接拒绝，不宣称无条件撤销有效授权；切换 `readonly`/紧急停止、策略变化、`disableHostCommands: true` 及执行过程超时、取消、协议或基础设施错误会使授权失效撤销，无重试、无宿主回退。

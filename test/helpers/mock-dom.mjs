@@ -398,7 +398,7 @@ export async function createConsoleHarness({
 }) {
   const html = await fs.readFile(path.join(ROOT, "public", "index.html"), "utf-8");
   const doc = {
-    title: "GeminiMcpHub 控制台",
+    title: "GmnPort 控制台",
     visibilityState: "visible",
     _byId: new Map(),
     _listeners: new Map(),

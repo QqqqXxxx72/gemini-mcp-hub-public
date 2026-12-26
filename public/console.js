@@ -419,7 +419,7 @@ function resetDeviceViewForSwitch(nextDeviceId = "") {
   document.getElementById("approvalHistoryWrap")?.classList.add("hidden");
   document.getElementById("jobsSection")?.classList.add("hidden");
   document.getElementById("extToolListWrap")?.classList.add("hidden");
-  document.title = "GeminiMcpHub 控制台";
+  document.title = "GmnPort 控制台";
   setDeviceInteractive(false);
 }
 
@@ -1196,7 +1196,7 @@ function renderAutomationStopBar(s) {
 
   if (!isStopped) {
     statusEl.textContent = "自动化运行中";
-    noteEl.textContent = "仅控制 GeminiMcpHub 管理的自动化调用；无法强杀用户自行打开的浏览器、终端或其他不受管程序。";
+    noteEl.textContent = "仅控制 GmnPort 管理的自动化调用；无法强杀用户自行打开的浏览器、终端或其他不受管程序。";
     return;
   }
 

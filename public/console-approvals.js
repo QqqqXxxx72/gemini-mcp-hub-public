@@ -1027,7 +1027,7 @@ export function createApprovalsController(deps) {
     }
 
     const pendingCount = pendingItems.length;
-    const nextTitle = pendingCount > 0 ? ("(" + pendingCount + ") 待审批 - GeminiMcpHub 控制台") : "GeminiMcpHub 控制台";
+    const nextTitle = pendingCount > 0 ? ("(" + pendingCount + ") 待审批 - GmnPort 控制台") : "GmnPort 控制台";
     if (document.title !== nextTitle) document.title = nextTitle;
 
     const approvalSec = document.getElementById("approvalSection");
@@ -1042,7 +1042,7 @@ export function createApprovalsController(deps) {
       if (fresh.length && "Notification" in window && Notification.permission === "granted") {
         const first = fresh[0];
         try {
-          const n = new Notification("GeminiMcpHub 待审批操作 (" + fresh.length + ")", {
+          const n = new Notification("GmnPort 待审批操作 (" + fresh.length + ")", {
             body: (first.reason ? ("用途: " + String(first.reason) + " — ") : "") + String(first.command || "").slice(0, 100),
             tag: "geminimcp-hub-approval",
           });

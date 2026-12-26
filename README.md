@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <strong>GmnPort</strong>（原名 <code>GeminiMcpHub</code>）— 把本机工作区、终端、浏览器与外部 MCP 安全接入 Gemini 网页版与桌面端。
+  <strong>GmnPort</strong> — 把本机工作区、终端、浏览器与外部 MCP 安全接入 Gemini 网页版与桌面端。
 </p>
 
 <p align="center">
@@ -49,14 +49,65 @@
 
 ---
 
-## 核心特性
+## 为什么用 GmnPort？
 
-- **事务级文件编辑与快照回滚**：`edit_files_batch` 支持 1–10 文件全量预检、CAS 指纹防覆盖、内联 `verify` 与 `rollback_on_fail`；自动生成 ≤ 5 MiB 变更前安全快照，可通过 `checkpoints` 的 `restore` / `restore_batch` 整批恢复，并配合 `if_sha256` 作用域条件读取减少无效上下文回传。
-- **长耗时自动转后台**：`run_command`、`batch_tools` 等调用超过约 38 秒会自动升格为 `JOB_RUNNING` 后台任务，返回 `awaiting_fetch` 回执避免重复提交，随后由 `job_status` 轮询结果或取消执行。
-- **多层安全与按设备急停**：OAuth 2.1 + 2 分钟一次性配对码绑定；DO SQLite schema v4 对 `gatewayToken`、`deviceSecret`、`client_secret`、`oauth_codes` 与令牌统一单向 **SHA-256 哈希落盘**（创建/轮换仅回显一次，拒绝 pass-the-hash）；新设备默认 `ReadOnly`；顶部**停止全部自动化**持久化拦截该设备全部调用并撤回待批。
-- **按需浏览器自动化（默认关闭）**：内置进程内 `playwright-core`（稳定版 `1.66.1`，支持持久化独立 Chrome 或手动 CDP 附着），可选并存受控 `ego-browser`，强制域名策略拦截与高危操作人工审批。
-- **外部 MCP 聚合与 Catalog 目录**：在 Web 控制台热管理 Streamable HTTP / Legacy SSE 服务（`stdio` 仅限本机 `servers.json`），内置 **Context7** 预设，并提供 **Catalog 模式**（`hub_search` / `hub_call`）降低上下文占用。
-- **作用域受控的上下文注入**：默认仅读取已启用工作区内的 `AGENTS.md` / `GUIDE.md` 与 Skills 元数据（不扫描主目录全局文件），经脱敏截断后通过会话指令注入。
+想让 Gemini 网页版或桌面端直接帮你读代码、改文件、跑命令、查文档甚至操作浏览器，但又不想把整台电脑的权限毫无防备地交出去，也不想折腾公网 IP、内网穿透或付费服务器？
+
+**GmnPort** 是一个让你自己掌控的个人 MCP 网关。你只需把网关免费部署到自己的 Cloudflare 账号，再在本机启动客户端，就能通过反向长连接把本地目录、终端、浏览器与外部 MCP 工具安全接入 Gemini——**所有高危操作都看得见、拦得住、撤得回**：
+
+- **默认只读，高危操作由你拍板**：新设备连上后默认只允许查看，不会擅自改删文件；核对好开放目录后再手动开启写入。执行高危命令、删除文件或调用敏感工具时，都会弹到 Web 控制台等你确认；发现异常，点一下顶部「停止全部自动化」即可立刻全局叫停并撤回待批操作。
+- **放心批量改代码，改错随时回滚**：支持一次并发读多份文件、全仓极速搜索，并带自动校验地批量修改代码；每次改写前自动生成安全快照，不满意随时在控制台单文件或整批回滚（`restore_batch`）。
+- **更省上下文，慢命令不卡死**：没改过的文件复读自动跳过正文，冗长的构建和测试日志自动精简输出；运行超过 38 秒的慢命令会自动转到后台任务（`JOB_RUNNING`）继续跑，避免超时后反复重复提交。
+- **手机与电脑都能管，按需扩展浏览器与外部工具**：打开专属的 Web 控制台即可实时看状态、点审批、查命令与文件 Diff 记录；还可以按需开启独立环境的浏览器自动化（默认关闭、自动拦截内网地址），或一键接入 Context7 等外部 MCP 工具查最新文档，按需调用不塞满上下文。
+- **免费自托管，密钥握在自己手里**：可直接运行在 Cloudflare Workers Free 套餐，无需第三方中转；通过 OAuth 2.1 与 2 分钟一次性配对码接入 Gemini，设备密钥与令牌全部单向哈希保存，不留明文。
+
+---
+
+## 功能详解
+
+GmnPort 由 **自托管 Cloudflare Worker（双 Durable Object SQLite）**、**本地 Node.js 客户端** 与 **零打包 Web 控制台** 组成，通过反向 WSS 长连接把本机开发与自动化能力安全桥接到 Gemini 网页版与桌面端。
+
+### 1. 文件读取、批量检索与事务级编辑
+
+- **作用域条件读取（`if_sha256` / `read_tag`）**：`read_file` 与 `read_files_batch`（单次并发 1–10 文件）在完整未截断读取时签发带作用域指纹 `read_tag`（`full:<16hex>` 或 `L<start>-<end>:<16hex>`）。模型复读时携带 `if_sha256`，内容未变直接返回 `[UNCHANGED]` 短回执以节省上下文；一旦发生裁剪或截断，客户端与 Worker 自动剥离 `read_tag` 防止错配。
+- **并发批量检索（`search_batch`）**：单次最多并发 8 组查询，统一整合 `grep`、`find`（自动利用 Windows Everything / macOS Spotlight 加速）、`tree` 与 `list`，全程遵循工作区边界并过滤 `.env`、`servers.json`、`.git/config` 等敏感路径与越界符号链接。
+- **事务编辑、CAS 防覆盖与 5 MiB 安全快照**：`edit_files_batch` 支持 1–10 文件全量预检、CAS 指纹防并发覆盖、内联 `verify` 校验与 `rollback_on_fail` 自动回滚；落盘前自动保存 ≤ 5 MiB 安全快照，支持通过 `checkpoints` 执行单点 `restore` 或整批 `restore_batch`。所有编辑统一返回 `[edit_status]` 状态行，明确区分可安全重试与禁止盲目重试的终态。
+- **代码大纲、静态诊断与加固 `git_diff`**：`code_outline` 提取符号结构；`code_diagnostics` 默认仅运行受信任静态 `node --check`（仅在显式开启本机 `allowProjectDiagnostics` 后才运行项目 `tsc`/`eslint`/`ruff`）；`git_diff` 强制关闭 `hooks`/`fsmonitor`/`ssh`/`filter` 防仓库配置注入；`system_info` 可选 `project_path` 在不拉起子进程的前提下只读预检 `.git/HEAD` 与 `package.json`/lockfile 依赖一致性。
+
+### 2. 受控命令、输出压缩与长任务自动后台化
+
+- **字面只读白名单（无 Shell 执行）**：`pwd`、`whoami`、`hostname`、`node -v`、简单字面 `echo` 及无开关 `ls`/`dir` 统一由 Node 内置 API 实现（不拉起系统 Shell），在 `ReadOnly` / `Auto` 下安全直行；其余命令均按模式进入人工审批。
+- **RTK 紧凑输出（默认 `compact: true`）**：`run_command` 与 `edit verify` 内置零依赖输出压缩器，自动折叠冗余构建/测试噪声以节省上下文；排障需要原始日志时显式传入 `compact: false` 即可。
+- **复合编排与长任务升格（`JOB_RUNNING`）**：`batch_tools` 支持最多 12 步顺序或并发编排；`run_command`、`batch_tools` 等调用超过约 38 秒时自动升格为后台 `JOB_RUNNING` 任务，返回 `outcome: "awaiting_fetch"` 与 `do_not_resubmit: true` 回执防止重复触发，随后通过 `job_status` 轮询结果或主动取消。
+
+### 3. 多层安全治理、本机上限与零明文凭据
+
+- **三档网关策略 + 按设备一键急停**：新注册设备默认 `ReadOnly`（fail-closed）；核对工作区后可在控制台切换 `Auto`（只读放行、高危写入/命令审批）或 `Bypass`（跳过普通审批，**绝不降级强制审批工具**）。顶部**停止全部自动化**会在网关持久化停止锁，拦截含只读与外部工具在内的全部调用并撤回待批，断线重连不会自动解除，须人工点击**恢复（进入只读）**。
+- **本机硬上限与单调收窄**：通过本机 `config.json` 或 `--workspaces-file` 声明多根工作区与 `disableHostCommands` / `allowProjectDiagnostics` 上限；远端 Web 控制台只能在上限内收窄（启用/禁用、设为只读、追加 `allowedWriteGlobs` / `forbiddenPaths`），不可越权放宽；强制阻断 `.git` 写入、NTFS ADS 与符号链接逃逸。
+- **OAuth 2.1 + SHA-256 凭据哈希 + 密文短期审批**：接入采用 OAuth 2.1 与 2 分钟一次性配对码绑定；DO SQLite schema v4 对 `gatewayToken`、`deviceSecret`、`client_secret`、`oauth_codes`、`oauth_tokens` 与 `refresh_token` 统一单向 **SHA-256 哈希落盘**（明文仅创建/轮换时显示一次，拒绝 `sha256:` pass-the-hash）。5 类待批原始可执行载荷经 HKDF-SHA256 + AES-256-GCM 密文暂存（10 分钟 TTL），消费、拒绝、断连或急停即刻销毁。
+- **规则脱敏与占位符防回写**：工具输出、诊断信息、审计日志（`0o600`）与初始上下文统一执行凭据脱敏，并拦截将新引入 `[REDACTED]` 占位符误写回代码文件的操作。
+
+### 4. 零打包液态玻璃 Web 控制台
+
+- **无构建直出、双端自适应**：纯原生 ES Modules + CSS 零打包部署，基于 **Night Halftone** 液态玻璃视觉与中文防伪粗体排版规范，覆盖 `320px–1920px` 桌面与移动视口。
+- **实时运维与审计闭环**：通过 WSS 实时推送设备在线状态、待审批高危操作（含 Diff 展开、桌面通知、批准/拒绝与批次回滚）、最近命令审计与文件变更 Diff 搜索筛选、工作区围栏与域名黑白名单管理、外部 MCP 热配置、2 分钟配对码、设备密钥轮换以及持久化于 DO SQLite 的**低风险自动执行指标**。
+
+### 5. 浏览器自动化、外部 MCP 聚合与作用域上下文
+
+- **双浏览器引擎（默认关闭）**：内置进程内 `playwright-core`（稳定版 `1.66.1`，支持独立持久化 Profile `${STATE_DIR}/pw-profile` 或手动登录后的 CDP 附着），默认拦截私网/回环/元数据 IP 并带短 TTL DNS 校验，保留 `browser_evaluate` 强制审批；可选并存受控 `ego-browser`（8 工具全强制审批、显式本机资料授权，登录/验证码/2FA 通过 `handoff` / `resume` 交由真人完成）。
+- **外部 MCP 聚合与 Catalog 省上下文模式**：支持 `STDIO`（限本机 `servers.json`）、`Streamable HTTP` 与 `Legacy SSE`（控制台热管理），内置一键 **Context7** 预设；支持 **Catalog 目录模式**（仅暴露 `hub_search` / `hub_call` 按需检索）与 **Direct 直出模式**切换，支持按服务设置 `auto` / `bypass` / `always` 审批策略、工具黑白名单与域名围栏。
+- **作用域受控的上下文注入**：默认仅收集已启用工作区内的 `AGENTS.md` / `GUIDE.md` 与 Skills 元数据（不扫描用户主目录全局文件），经脱敏截断后通过 `initialize.instructions` 注入，断连或工作区变更即清理持久化缓存。
+
+### 6. 可选进阶安全模块（默认关闭）
+
+以下增强模块默认关闭，按需在本机显式配置启用，详见 [docs/ADVANCED.md](docs/ADVANCED.md#6-可选安全与自动化增强默认关闭) 与 [SECURITY.md](SECURITY.md)：
+
+| 可选模块 | 适用环境 | 核心作用 |
+| --- | --- | --- |
+| **`windowsSyntaxCheck`** | Windows 10+ x64 | 工作区外 SHA-256 固定的零权限 AppContainer 助手（`GmhSyntaxCheck.exe`），不经宿主 Shell 执行 JS/ESM 静态语法检查 |
+| **`preflightEdits`** | 全平台（`json`）/ Windows（`json-js`） | 在写锁落盘前预检候选 JSON/JS 语法，`edit_files_batch` 预检失败整批不写 |
+| **`project_test` / `allowTaskEdits`** | Windows x64 + Node 24.14+ | 受限独立测试助手（`GmhProjectTest.exe`），在显式文件清单内执行固定入口测试或“知情同意 + 测试通过才落盘”的受限任务编辑 |
+| **`taskGrantTools`** | 支持 `X-MCP-Task: new` 的独占会话宿主 | 对显式白名单内的只读外部 HTTP/SSE 工具建立可撤销的 `1+3`（5 分钟）同任务免批复用 |
 
 ---
 

@@ -134,4 +134,4 @@
 ## 报告安全问题
 
 - 请**不要**在公开 Issue、PR 或讨论中发布密钥、令牌、私人邮箱、内网地址或可复现的漏洞利用详情。
-- 请使用 [GitHub 私密漏洞报告](https://github.com/QqqqXxxx72/gemini-mcp-hub-public/security/advisories/new) 提供受影响版本、影响范围和脱敏复现条件。若提交入口暂不可用，请通过公开 Issue 仅请求启用私密渠道，不附漏洞细节。
+- 请使用 [GitHub 私密漏洞报告](https://github.com/QqqqXxxx72/gmnport/security/advisories/new) 提供受影响版本、影响范围和脱敏复现条件。若提交入口暂不可用，请通过公开 Issue 仅请求启用私密渠道，不附漏洞细节。

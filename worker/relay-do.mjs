@@ -2787,7 +2787,7 @@ export class RelayHub extends DurableObject {
       clientConfirmedAt: keepConfirmed ? Number(prev.lastOutcome.clientConfirmedAt) : null,
       clientConfirmedConnId: keepConfirmed ? prevConfirmedConnId : "",
       clientAbortedCount: keepConfirmed ? Number(prev.lastOutcome?.clientAbortedCount || 0) : 0,
-      scopeNote: "仅停止由 GeminiMcpHub 管理的自动化调用；无法强杀用户自行打开的浏览器、终端或其他不受管程序。",
+      scopeNote: "仅停止由 GmnPort 管理的自动化调用；无法强杀用户自行打开的浏览器、终端或其他不受管程序。",
     };
     const finalStop = { ...nextStop, lastOutcome: outcome };
     this._setKv("automationStop", finalStop);

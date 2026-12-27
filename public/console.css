@@ -38,8 +38,10 @@
     linear-gradient(155deg, #08090C 0%, #0B0E17 48%, #08090C 100%);
 
   /* Authentic Translucent Optical Liquid Glass Surfaces (Obsidian #0F1218 Tint + #D9FBFF Ice Sheen) */
-  --optical-rail: linear-gradient(90deg, rgba(217, 251, 255, 0.92) 0%, #47C6FF 44%, #1F3FFF 100%);
-  --optical-rail-amber: linear-gradient(90deg, #FEF08A 0%, #F59E0B 56%, rgba(71, 198, 255, 0.72) 100%);
+  --optical-rail: linear-gradient(90deg, transparent 0%, rgba(217, 251, 255, 0.76) 14%, rgba(71, 198, 255, 0.86) 50%, rgba(31, 63, 255, 0.52) 86%, transparent 100%);
+  --optical-rail-amber: linear-gradient(90deg, transparent 0%, rgba(254, 240, 138, 0.80) 14%, rgba(245, 158, 11, 0.88) 50%, rgba(71, 198, 255, 0.48) 86%, transparent 100%);
+  --optical-wash: radial-gradient(66% 42px at 50% 0%, rgba(71, 198, 255, 0.14), transparent 76%);
+  --optical-wash-amber: radial-gradient(66% 42px at 50% 0%, rgba(251, 191, 36, 0.18), transparent 76%);
   --glass-surface:
     linear-gradient(158deg, rgba(217, 251, 255, 0.125) 0%, rgba(217, 251, 255, 0.042) 38%, rgba(217, 251, 255, 0.018) 68%, rgba(71, 198, 255, 0.075) 100%),
     rgba(15, 18, 24, 0.56);
@@ -843,8 +845,14 @@
 
   .surface-section.surface-focus {
     background:
-      var(--optical-rail) top / 100% 3px no-repeat,
+      var(--optical-rail) center top / calc(100% - 2 * var(--radius-panel)) 1.5px no-repeat,
+      var(--optical-wash),
       var(--glass-surface);
+  }
+
+  .surface-section.surface-focus::before {
+    --rim-bg: var(--glass-rim-hover);
+    --rim-pad: 1.35px;
   }
 
   .surface-section.surface-quiet {
@@ -892,7 +900,8 @@
     padding: 1.75rem 2rem;
     border-radius: var(--radius-panel);
     background:
-      var(--optical-rail) top / 100% 3px no-repeat,
+      var(--optical-rail) center top / calc(100% - 2 * var(--radius-panel)) 1.5px no-repeat,
+      var(--optical-wash),
       var(--glass-hero);
     backdrop-filter: var(--glass-blur);
     -webkit-backdrop-filter: var(--glass-blur);
@@ -902,6 +911,7 @@
 
   .ops-identity::before {
     --rim-bg: var(--glass-rim-hover);
+    --rim-pad: 1.35px;
   }
 
   .ops-identity::after {
@@ -1021,7 +1031,8 @@
 
   #approvalSection.is-amber {
     background:
-      var(--optical-rail-amber) top / 100% 3px no-repeat,
+      var(--optical-rail-amber) center top / calc(100% - 2 * var(--radius-panel)) 1.5px no-repeat,
+      var(--optical-wash-amber),
       var(--glass-amber);
   }
 
@@ -1060,7 +1071,8 @@
     inline-size: 100%;
     max-inline-size: 31rem;
     background:
-      var(--optical-rail) top / 100% 3px no-repeat,
+      var(--optical-rail) center top / calc(100% - 2 * var(--radius-sheet)) 1.5px no-repeat,
+      var(--optical-wash),
       var(--glass-hero);
     backdrop-filter: blur(34px) saturate(200%) brightness(1.06);
     -webkit-backdrop-filter: blur(34px) saturate(200%) brightness(1.06);

@@ -9,7 +9,8 @@
     radial-gradient(ellipse 46% 38% at 52% 48%, rgba(217, 251, 255, 0.14) 0%, transparent 70%),
     linear-gradient(155deg, #08090C 0%, #0B0E17 50%, #08090C 100%);
 
-  --optical-rail: linear-gradient(90deg, rgba(217, 251, 255, 0.92) 0%, #47C6FF 44%, #1F3FFF 100%);
+  --optical-rail: linear-gradient(90deg, transparent 0%, rgba(217, 251, 255, 0.76) 14%, rgba(71, 198, 255, 0.86) 50%, rgba(31, 63, 255, 0.52) 86%, transparent 100%);
+  --optical-wash: radial-gradient(66% 42px at 50% 0%, rgba(71, 198, 255, 0.14), transparent 76%);
   --glass-hero:
     radial-gradient(90% 115% at 14% 0%, rgba(71, 198, 255, 0.22) 0%, transparent 58%),
     radial-gradient(72% 100% at 92% 100%, rgba(31, 63, 255, 0.24) 0%, transparent 58%),
@@ -207,7 +208,8 @@ button.sec:hover:not(:disabled) { background: var(--ghost-hover); border-color: 
   inline-size: 100%;
   max-inline-size: 40rem;
   background:
-    var(--optical-rail) top / 100% 3px no-repeat,
+    var(--optical-rail) center top / calc(100% - 2 * var(--radius-sheet)) 1.5px no-repeat,
+    var(--optical-wash),
     var(--glass-hero);
   backdrop-filter: blur(34px) saturate(200%) brightness(1.06);
   -webkit-backdrop-filter: blur(34px) saturate(200%) brightness(1.06);

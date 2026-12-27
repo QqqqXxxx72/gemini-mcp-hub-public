@@ -30,7 +30,7 @@ export function renderOAuthPage({
   if (fatalError) {
     return renderOAuthShell(
       "OAuth 授权请求无效 - GmnPort",
-      `<h1><span class="accent-mint">授权请求</span>无效</h1>` +
+      `<h1><span class="accent-cyan">授权请求</span>无效</h1>` +
         `<div class="err-banner" role="alert">错误：${escHtml(fatalError)}</div>` +
         `<p class="lead">请核对客户端注册的 client_id、redirect_uri 以及 PKCE S256 参数后重新发起连接。</p>`
     );
@@ -47,7 +47,7 @@ export function renderOAuthPage({
 
   const formHtml =
     `<form method="POST" action="/oauth/authorize">` +
-    `<h1><span class="accent-mint">授权访问</span>设备</h1>` +
+    `<h1><span class="accent-cyan">授权访问</span>设备</h1>` +
     `<p class="lead">确认允许以下 MCP 客户端通过网关访问你的工作区，请输入 2 分钟一次性配对码（XXXX-XXXX）、设备 gatewayToken 或管理员密码。</p>` +
     `<div class="meta-table">` +
     `<div class="meta-row"><span class="meta-k">目标设备</span><span class="meta-v">${deviceId ? escHtml(deviceId) : "请在下方填写 Device ID"}</span></div>` +

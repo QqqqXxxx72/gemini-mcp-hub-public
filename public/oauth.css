@@ -9,6 +9,7 @@
     radial-gradient(ellipse 46% 38% at 52% 48%, rgba(217, 251, 255, 0.14) 0%, transparent 70%),
     linear-gradient(155deg, #08090C 0%, #0B0E17 50%, #08090C 100%);
 
+  --optical-rail: linear-gradient(90deg, rgba(217, 251, 255, 0.92) 0%, #47C6FF 44%, #1F3FFF 100%);
   --glass-hero:
     radial-gradient(90% 115% at 14% 0%, rgba(71, 198, 255, 0.22) 0%, transparent 58%),
     radial-gradient(72% 100% at 92% 100%, rgba(31, 63, 255, 0.24) 0%, transparent 58%),
@@ -117,6 +118,18 @@ body::before {
   background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat;
 }
 
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.036;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+
 ::selection { background: rgba(56, 189, 248, 0.34); color: #FFFFFF; }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 h1, h2, h3 { margin: 0; color: var(--ink); font-family: var(--font-display); font-weight: 590; letter-spacing: 0; text-wrap: balance; }
@@ -184,7 +197,7 @@ button.sec:hover:not(:disabled) { background: var(--ghost-hover); border-color: 
 .err-banner, .warn-banner { padding: 0.75rem 1.0625rem; border-radius: var(--radius-card); font-size: var(--text-sm); font-weight: 500; margin-block-end: 1.125rem; }
 .err-banner { background: var(--danger-bg); border: 1px solid var(--danger-border); color: var(--danger); }
 .warn-banner { background: var(--warning-bg); border: 1px solid var(--warning-border); color: var(--warning); }
-.accent-mint { color: var(--accent-text); }
+.accent-cyan, .accent-mint { color: var(--accent-text); }
 .sheet-brand { font-family: var(--font-display); font-size: 1.25rem; font-weight: 590; letter-spacing: -0.02em; color: var(--ink); }
 
 .sheet {
@@ -193,7 +206,9 @@ button.sec:hover:not(:disabled) { background: var(--ghost-hover); border-color: 
   overflow: hidden;
   inline-size: 100%;
   max-inline-size: 40rem;
-  background: var(--glass-hero);
+  background:
+    var(--optical-rail) top / 100% 3px no-repeat,
+    var(--glass-hero);
   backdrop-filter: blur(34px) saturate(200%) brightness(1.06);
   -webkit-backdrop-filter: blur(34px) saturate(200%) brightness(1.06);
   border-radius: var(--radius-sheet);
@@ -241,5 +256,5 @@ h1 { font-size: clamp(1.875rem, 1.55rem + 0.8vw, 2.25rem); line-height: 1.2; mar
 @media (forced-colors: active) {
   .sheet.specular-frame::before { display: none; }
   .sheet, .meta-table, input, select, button { border: 1px solid ButtonText; box-shadow: none; }
-  .accent-mint { color: Highlight; }
+  .accent-cyan, .accent-mint { color: Highlight; }
 }

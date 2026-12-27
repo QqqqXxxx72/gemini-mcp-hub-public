@@ -10,7 +10,7 @@ function renderOAuthShell(title, innerHtml) {
     `<meta name="viewport" content="width=device-width,initial-scale=1"/>` +
     `<meta name="color-scheme" content="dark"/><link rel="icon" type="image/svg+xml" sizes="any" href="/favicon.ico?v=ice-2"/>` +
     `<title>${title}</title><link rel="stylesheet" href="/oauth.css"/></head><body>` +
-    `<main class="sheet specular-frame"><div class="sheet-head">${OAUTH_EMBLEM_SVG}<span class="sheet-brand">GeminiMcpHub</span></div>` +
+    `<main class="sheet specular-frame"><div class="sheet-head">${OAUTH_EMBLEM_SVG}<span class="sheet-brand">GmnPort</span></div>` +
     `${innerHtml}</main></body></html>`
   );
 }
@@ -29,8 +29,8 @@ export function renderOAuthPage({
 }) {
   if (fatalError) {
     return renderOAuthShell(
-      "OAuth 授权请求无效 - GeminiMcpHub",
-      `<h1><span class="accent-mint">授权请求</span>无效</h1>` +
+      "OAuth 授权请求无效 - GmnPort",
+      `<h1><span class="accent-cyan">授权请求</span>无效</h1>` +
         `<div class="err-banner" role="alert">错误：${escHtml(fatalError)}</div>` +
         `<p class="lead">请核对客户端注册的 client_id、redirect_uri 以及 PKCE S256 参数后重新发起连接。</p>`
     );
@@ -47,7 +47,7 @@ export function renderOAuthPage({
 
   const formHtml =
     `<form method="POST" action="/oauth/authorize">` +
-    `<h1><span class="accent-mint">授权访问</span>设备</h1>` +
+    `<h1><span class="accent-cyan">授权访问</span>设备</h1>` +
     `<p class="lead">确认允许以下 MCP 客户端通过网关访问你的工作区，请输入 2 分钟一次性配对码（XXXX-XXXX）、设备 gatewayToken 或管理员密码。</p>` +
     `<div class="meta-table">` +
     `<div class="meta-row"><span class="meta-k">目标设备</span><span class="meta-v">${deviceId ? escHtml(deviceId) : "请在下方填写 Device ID"}</span></div>` +
@@ -68,7 +68,7 @@ export function renderOAuthPage({
     `<button type="submit" name="decision" value="deny" formnovalidate class="sec">拒绝</button></div></form>`;
 
   return renderOAuthShell(
-    `授权连接设备${deviceId ? ` ${escHtml(deviceId)}` : ""} - GeminiMcpHub`,
+    `授权连接设备${deviceId ? ` ${escHtml(deviceId)}` : ""} - GmnPort`,
     formHtml
   );
 }

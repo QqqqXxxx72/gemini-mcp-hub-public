@@ -419,7 +419,7 @@ function resetDeviceViewForSwitch(nextDeviceId = "") {
   document.getElementById("approvalHistoryWrap")?.classList.add("hidden");
   document.getElementById("jobsSection")?.classList.add("hidden");
   document.getElementById("extToolListWrap")?.classList.add("hidden");
-  document.title = "GeminiMcpHub 控制台";
+  document.title = "GmnPort 控制台";
   setDeviceInteractive(false);
 }
 
@@ -1196,7 +1196,7 @@ function renderAutomationStopBar(s) {
 
   if (!isStopped) {
     statusEl.textContent = "自动化运行中";
-    noteEl.textContent = "仅控制 GeminiMcpHub 管理的自动化调用；无法强杀用户自行打开的浏览器、终端或其他不受管程序。";
+    noteEl.textContent = "仅控制 GmnPort 管理的自动化调用；无法强杀用户自行打开的浏览器、终端或其他不受管程序。";
     return;
   }
 
@@ -1631,7 +1631,7 @@ function initCardSpotlight() {
       rafPending = false;
       if (reducedMotionMql?.matches) return;
       const ev = lastEvent;
-      const card = ev?.target?.closest?.(".surface-section:not(.ops-strip), .kpi-tile");
+      const card = ev?.target?.closest?.(".ops-identity, .kpi-tile");
       if (!card || typeof card.getBoundingClientRect !== "function" || !card.style) return;
       const r = card.getBoundingClientRect();
       card.style.setProperty("--mx", Math.round(ev.clientX - r.left) + "px");
@@ -1640,6 +1640,22 @@ function initCardSpotlight() {
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(update);
     else update();
   }, { passive: true });
+}
+
+function initNativeTooltips() {
+  if (
+    typeof document === "undefined" ||
+    typeof HTMLButtonElement === "undefined" ||
+    !("interestForElement" in HTMLButtonElement.prototype) ||
+    typeof CSS === "undefined" ||
+    typeof CSS.supports !== "function" ||
+    !CSS.supports("position-area", "block-end")
+  ) {
+    return;
+  }
+  for (const trigger of document.querySelectorAll("[interestfor][title]")) {
+    trigger.removeAttribute("title");
+  }
 }
 
 async function setOcrMode(mode) {
@@ -2082,6 +2098,7 @@ bindPasswordToggle("toggleNewPw", "newPw");
 syncNotifyBtn();
 initSectionNav();
 initCardSpotlight();
+initNativeTooltips();
 initDialogFocusRestore();
 approvalsCtrl.bindEvents();
 externalCtrl.bindEvents();

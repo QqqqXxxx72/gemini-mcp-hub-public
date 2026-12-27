@@ -676,7 +676,8 @@ async function main() {
     assert.equal(homeRes.headers.get("referrer-policy"), "same-origin");
     assert.ok((homeRes.headers.get("content-security-policy") || "").includes("frame-ancestors 'none'"));
     const homeHtml = await homeRes.text();
-    assert.ok(homeHtml.includes("GeminiMcp"));
+    assert.ok(homeHtml.includes("GmnPort"));
+    assert.ok(!homeHtml.includes("GeminiMcpHub"));
     assert.ok(!homeHtml.includes("A-T0-Gemini_Mcp"));
     assert.ok(!homeHtml.includes("Cloudflare Workers + WSS 远端网关"));
     assert.ok(homeHtml.includes('id="devNameForm"'));
@@ -1042,7 +1043,7 @@ async function main() {
     }).then((r) => r.json());
     assert.ok(confRefreshOk.access_token);
 
-    // OAuth popup warning banner on Sec-Fetch-Site: none vs cross-site + GeminiMcp brand
+    // OAuth popup warning banner on Sec-Fetch-Site: none vs cross-site + GmnPort brand
     const googleAuthGetUrl =
       `${BASE}/oauth/authorize?client_id=${encodeURIComponent(confCli.client_id)}` +
       `&redirect_uri=${encodeURIComponent(googleRedirectUris[0])}&response_type=code`;
@@ -1051,7 +1052,8 @@ async function main() {
     const noneFetchHtml = await noneFetchAuthRes.text();
     assert.ok(noneFetchHtml.includes(`href="${iconHref}"`));
     assert.ok(noneFetchHtml.includes('<div class="warn-banner">'));
-    assert.ok(noneFetchHtml.includes("GeminiMcp"));
+    assert.ok(noneFetchHtml.includes("GmnPort"));
+    assert.ok(!noneFetchHtml.includes("GeminiMcpHub"));
     assert.ok(!noneFetchHtml.includes("A-T0-Gemini_Mcp"));
 
     const crossSiteAuthRes = await fetch(googleAuthGetUrl, { headers: { "Sec-Fetch-Site": "cross-site" } });
